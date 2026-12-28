@@ -1,0 +1,43 @@
+name: Import unified project sources
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import committed Pro base
+        run: |
+          set -euo pipefail
+          git remote add pro https://github.com/musnm/minis-pro-kit.git
+          git fetch --depth 1 pro 4e5df87338ab53308f80e8c5b3d76f2727f0bcaf
+          git checkout FETCH_HEAD -- .
+          find .github/workflows -type f ! -name bootstrap.yml -delete
+      - uses: actions/checkout@v4
+        with:
+          repository: musnm/minis-mod-kit
+          ref: 7b6ee7a7a9e74690e07e402ee5d961f6663b734c
+          path: .import-modkit
+          persist-credentials: false
+      - name: Vendor ModKit and preserve attribution
+        run: |
+          set -euo pipefail
+          mkdir -p vendor/modkit
+          rsync -a --exclude='.git' --exclude='.github' .import-modkit/ vendor/modkit/
+          rm -rf .import-modkit
+          cat > SOURCE_ORIGINS.md <<'EOF'
+          # Source origins
+          This repository is the independent unified project. Pro application source is the base; ModKit additions are included under vendor/modkit and in the application target.
+          Pro base: musnm/minis-pro-kit at 4e5df87338ab53308f80e8c5b3d76f2727f0bcaf.
+          ModKit base: musnm/minis-mod-kit at 7b6ee7a7a9e74690e07e402ee5d961f6663b734c.
+          Original licenses, copyright notices, and third-party notices remain in place.
+          EOF
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git commit -m 'Import complete Pro application and vendor ModKit into one project'
+          git push origin HEAD:main
