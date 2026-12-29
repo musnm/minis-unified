@@ -1,0 +1,13 @@
+@@ -858,7 +877,7 @@ struct ModelOptimizationModePicker: View {
+         let resolved = ModelOptimizationSettings.globalMode == ModelOptimizationSettings.optimized
+             ? AppLocalized("Optimization Logic")
+             : AppLocalized("App Default")
+-        return AppLocalized("Inherit (\(resolved))")
++        return "继承（\(resolved)）"
+@@ -916,15 +935,15 @@ struct ModelOptimizationSettingsView: View {
+                     Text(AppLocalized("Optimization Logic")).tag(ModelOptimizationSettings.optimized)
+                     Text(AppLocalized("App Default")).tag(ModelOptimizationSettings.compat)
+                 } label: {
+-                    Text(AppLocalized("App Default Mode"))
++                    Text("全局默认模式")
+                 }
