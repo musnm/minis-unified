@@ -15,7 +15,6 @@ jobs:
           set -euo pipefail
           cat .repair-parts/AIChatViewModel+ISHCommand.swift/part-* > src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift
           cat .repair-parts/OffloadPermissionManager.swift/part-* > src/ios/Agent/Offload/OffloadPermissionManager.swift
-          cat .repair-parts/OffloadPermissionSettingsView.swift/part-* > src/ios/Views/Settings/OffloadPermissionSettingsView.swift
           cat .repair-parts/ToolsSettingsView.swift/part-* > src/ios/Views/Settings/ToolsSettingsView.swift
           python3 - <<'PY'
           import hashlib
@@ -23,19 +22,19 @@ jobs:
           expected = {
               'src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift': (60909, 'fe5b2ef844fa5f9a265bf9206747eecdebb69447'),
               'src/ios/Agent/Offload/OffloadPermissionManager.swift': (74276, '57df19095d0095ee3944506ca2d4320bcb25d685'),
-              'src/ios/Views/Settings/OffloadPermissionSettingsView.swift': (13949, '3ca9845f622dabd3a6f3380342d7508378fe0bc2'),
               'src/ios/Views/Settings/ToolsSettingsView.swift': (46321, '9d39ab953b776d65c4972589a1e236928bb0513b'),
           }
           for name, (size, sha) in expected.items():
               data = Path(name).read_bytes()
-              actual = hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+              actual = hashlib.sha1(f'blob {len(data)}\\0'.encode() + data).hexdigest()
               assert (len(data), actual) == (size, sha), (name, len(data), actual)
           print('PASS: repaired source blobs match local transfer')
           PY
           rm -rf .repair-parts .github/workflows/assemble-repaired-source.yml
           git config user.name musnm
           git config user.email lyc025915@gmail.com
-          git add src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/OffloadPermissionSettingsView.swift src/ios/Views/Settings/ToolsSettingsView.swift .repair-parts .github/workflows/assemble-repaired-source.yml
+          git add src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/ToolsSettingsView.swift
+          git add -u .repair-parts .github/workflows/assemble-repaired-source.yml || true
           git diff --cached --check
           git commit -m 'Restore complete repaired device and tools sources'
           git push origin HEAD:main
