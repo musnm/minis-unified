@@ -1,0 +1,18 @@
+@@ -807,7 +826,7 @@ struct JITSetupSheet: View {
+                             ? AppLocalized("Debugger attached — JIT will install on the next boot.")
+                             : AppLocalized("No debugger is attached yet.")
+                     } label: {
+-                        Label(LKey("Check Again"), systemImage: "arrow.clockwise")
++                        Label("重新检查", systemImage: "arrow.clockwise")
+                     }
+                 } footer: {
+                     if let message { Text(message) }
+@@ -817,7 +836,7 @@ struct JITSetupSheet: View {
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+                 ToolbarItem(placement: .topBarTrailing) {
+-                    Button(AppLocalized("Done")) { presentationMode.wrappedValue.dismiss() }
++                    Button("完成") { presentationMode.wrappedValue.dismiss() }
+                 }
+             }
+             .onAppear { attached = JITBootstrap.debuggerAttached }
