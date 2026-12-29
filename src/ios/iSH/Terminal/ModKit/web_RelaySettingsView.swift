@@ -40,6 +40,11 @@ public struct MMKRelaySettingsView: View {
                                 Text("UA: \(ua)")
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
+                            if let quota = account.quota {
+                                Text("余额：\(String(format: "%.2f", quota.balance)) \(quota.currency) · 已用 \(String(format: "%.2f", quota.used))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
@@ -63,7 +68,9 @@ public struct MMKRelaySettingsView: View {
         .navigationTitle("中转站")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { account in
-            MMKRelayAccountEditor(account: account) { saved in
+            MMKRelayAccountEditor(account: account, onQuota: { updated in
+                store.upsert(updated)
+            }) { saved in
                 store.upsert(saved)
                 editing = nil
             }
@@ -83,9 +90,17 @@ struct MMKRelayAccountEditor: View {
     @State private var password = ""
 
     let onSave: (MMKRelayAccount) -> Void
+    let onQuota: (MMKRelayAccount) -> Void
     @Environment(\.dismiss) private var dismiss
 
     private let client = MMKRelayClient()
+
+    init(account: MMKRelayAccount, onQuota: @escaping (MMKRelayAccount) -> Void = { _ in },
+         onSave: @escaping (MMKRelayAccount) -> Void) {
+        _account = State(initialValue: account)
+        self.onQuota = onQuota
+        self.onSave = onSave
+    }
 
     var body: some View {
         NavigationStack {
@@ -171,7 +186,10 @@ struct MMKRelayAccountEditor: View {
                         Task {
                             busy = true
                             do {
-                                quota = try await client.fetchQuota(account)
+                                let fetched = try await client.fetchQuota(account)
+                                quota = fetched
+                                account.quota = fetched
+                                onQuota(account)
                                 error = nil
                             } catch {
                                 self.error = error.localizedDescription
@@ -188,6 +206,9 @@ struct MMKRelayAccountEditor: View {
             }
             .navigationTitle(account.name.isEmpty ? "新增中转站" : account.name)
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if quota == nil { quota = account.quota }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
