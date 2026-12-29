@@ -1,0 +1,15 @@
+@@ -719,20 +738,20 @@ struct JITSetupSheet: View {
+             List {
+                 Section {
+                     HStack {
+-                        Text(AppLocalized("System Version"))
++                        Text("系统版本")
+                         Spacer()
+                         Text("iOS \(osVersionText)")
+                             .foregroundColor(.secondary)
+@@ -773,7 +792,7 @@ struct JITSetupSheet: View {
+                     step(3, AppLocalized("Connect LocalDevVPN if StikDebug asks for it."))
+                     step(4, AppLocalized("Tap “Attach with StikDebug” below. The app will switch away and come back."))
+                 } header: {
+-                    Text(AppLocalized("Manual JIT setup"))
++                    Text("手动设置 JIT")
