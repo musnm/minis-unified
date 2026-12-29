@@ -16,10 +16,16 @@ public enum MMKTerminalPrivilege: String, CaseIterable, Identifiable {
     @Published public var maxOutputLines: Int { didSet { defaults.set(maxOutputLines, forKey: "terminal.maxOutputLines") } }
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        privilege = MMKTerminalPrivilege(rawValue: defaults.string(forKey: "terminal.privilege") ?? "appNative") ?? .appNative
-        // Missing AI switch defaults to true in the reconstructed initializer branch.
+        let selectedPrivilege = MMKTerminalPrivilege(rawValue: defaults.string(forKey: "terminal.privilege") ?? "appNative") ?? .appNative
+        privilege = selectedPrivilege
         allowAIShell = defaults.object(forKey: "terminal.allowAIShell") as? Bool ?? true
-        workingDirectory = defaults.string(forKey: "terminal.workingDir") ?? "/root"
+        // /root belongs to the iSH guest, not the native rootless iOS host.
+        let savedDirectory = defaults.string(forKey: "terminal.workingDir")
+        if selectedPrivilege == .ishRoot {
+            workingDirectory = savedDirectory ?? "/root"
+        } else {
+            workingDirectory = savedDirectory == nil || savedDirectory == "/root" ? NSHomeDirectory() : savedDirectory!
+        }
         let n = defaults.integer(forKey: "terminal.maxOutputLines"); maxOutputLines = n > 0 ? n : 2000
     }
 }
