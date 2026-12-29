@@ -1,0 +1,11 @@
+name: Apply capability probe repair
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch marker
+        run: echo "The repair workflow definition is taken from the requested ref."
