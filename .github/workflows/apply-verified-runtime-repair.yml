@@ -1,0 +1,60 @@
+name: Apply verified runtime repair
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pinned clean baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 7ae5e1d9007b9f0e1b0b92e200c3dce0cec4cb6d
+          fetch-depth: 0
+      - name: Checkout uploaded patch fragments
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: payload
+          persist-credentials: false
+      - name: Reassemble and verify patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, glob, gzip, hashlib
+          from pathlib import Path
+          parts = sorted(glob.glob('payload/.full-fix-small/part-*'))
+          assert len(parts) == 15, f'expected 15 fragments, found {len(parts)}'
+          encoded = b''.join(Path(p).read_bytes().strip() for p in parts)
+          assert len(encoded) == 14540, f'unexpected encoded length: {len(encoded)}'
+          patch = gzip.decompress(base64.b64decode(encoded, validate=True))
+          digest = hashlib.sha256(patch).hexdigest()
+          expected = '1a46cea28ece650827bc5f81266b367dbed6ed12e7e082acaad8f02f43347b1a'
+          assert digest == expected, f'patch SHA mismatch: {digest}'
+          Path('/tmp/minis-full-fix.patch').write_bytes(patch)
+          print(f'PASS: verified {len(parts)} fragments; patch SHA-256 {digest}')
+          PY
+      - name: Apply and check repaired source
+        run: |
+          set -euo pipefail
+          git apply --check /tmp/minis-full-fix.patch
+          git apply /tmp/minis-full-fix.patch
+          git diff --check
+          python3 source-build/check_runtime_repairs.py .
+      - name: Commit clean repaired source branch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift \
+            src/ios/Agent/ISH/ISHExecutionCoordinator.swift \
+            src/ios/Agent/Offload/OffloadPermissionManager.swift \
+            src/ios/Views/Settings/SettingsSheet.swift \
+            src/ios/Views/Settings/ToolsSettingsView.swift \
+            src/ios/iSH/Terminal/ModKit/ModKitAnalysisRuntime.swift \
+            src/ios/iSH/Terminal/ModKit/ModKitNativeShell.m \
+            src/ios/iSH/Terminal/ModKit/ModKitNativeTerminal.swift
+          git commit -m 'Fix rootless shell startup and runtime probes'
+          git push origin HEAD:refs/heads/repair/rootless-shell-runtime-20261230
