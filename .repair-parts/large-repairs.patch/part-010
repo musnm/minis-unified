@@ -1,0 +1,16 @@
++            return "Linux 默认使用 gadget 分发器，不申请可执行内存，并保留实时命令进度。请求级优化在模型优化页面单独设置。"
+         default:
+-            return AppLocalized("Stock upstream engine behaviour: no JIT, no executable memory. This switch covers the Linux engine only; the request-level optimisations are configured separately under Model Optimization.")
++            return "源码默认行为：不启用 JIT，也不申请可执行内存。请求级优化在模型优化页面单独设置。"
+         }
+     }
+ 
+@@ -368,7 +387,7 @@ struct ToolsSettingsView: View {
+                 // trailing edge and the row separator follows the label in.
+                 Picker(selection: $userAskTimeout) {
+                     ForEach(UserAskSettings.timeoutChoices, id: \.self) { m in
+-                        Text(m == 0 ? AppLocalized("Indefinitely") : AppLocalized("\(m) min")).tag(m)
++                        Text(m == 0 ? AppLocalized("Indefinitely") : "\(m) 分钟").tag(m)
+                     }
+                 } label: {
+                     Text(AppLocalized("Wait for an answer")).padding(.leading, Self.subRowIndent)
