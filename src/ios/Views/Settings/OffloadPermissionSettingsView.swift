@@ -20,27 +20,27 @@ struct OffloadPermissionSettingsView: View {
         PermissionsList {
             // iOS background keep-alive; the Mac keeps running in the background.
             #if os(iOS)
-            Section("Background") {
+            Section("后台运行") {
                 NavigationLink {
                     EnhancedBackgroundSettingsView()
                 } label: {
-                    Label("Background", systemImage: "location.circle.fill")
+                    Label("后台运行", systemImage: "location.circle.fill")
                 }
             }
             #endif
 
             Section {
-                Toggle("Allow minis-config", isOn: $configGate.enabled)
+                Toggle("允许 minis-config", isOn: $configGate.enabled)
             } header: {
-                Text("Configuration Tool")
+                Text("配置工具")
             } footer: {
-                Text("When disabled, the agent cannot read or modify any settings via minis-config. The change history at Logs → Config Changes remains accessible. The agent will receive a permission_denied error and can guide you via deep links instead.")
+                Text("关闭后，Agent 不能通过 minis-config 读取或修改设置；日志中的配置变更记录仍可查看。")
             }
 
             approvalModeSection
             actionCategorySection
 
-            Section("Privacy") {
+            Section("隐私") {
                 ForEach(settingsCommands, id: \.name) { cmd in
                     CommandPermissionRow(command: cmd)
                 }
@@ -58,9 +58,9 @@ struct OffloadPermissionSettingsView: View {
                           systemImage: "trash")
                 }
             } header: {
-                Text("Voice Correction Learning")
+                Text("语音纠错学习")
             } footer: {
-                Text("When enabled, your manual fixes to voice transcripts (original → corrected pairs), accepted/rejected AI corrections, and frequently typed terms are stored in a local on-device database to make future voice corrections smarter. Nothing is uploaded. Default is off; existing data stays until you clear it.")
+                Text("开启后，手动修正的语音转写、接受或拒绝的纠错结果以及常用词会保存在本机数据库，用于改进后续纠错；数据不会上传。")
             }
             .confirmationDialog(
                 AppLocalized("Clear all collected voice correction data?",
@@ -94,7 +94,7 @@ struct OffloadPermissionSettingsView: View {
 
             deviceCapabilitiesSection
         }
-        .navigationTitle("Permissions")
+        .navigationTitle("权限")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -173,13 +173,17 @@ struct OffloadPermissionSettingsView: View {
 
     private var deviceCapabilitiesSection: some View {
         Section {
-            capabilityRow("JIT Acceleration", device.jitEnabled ? "已启用" : (device.jitAvailable ? "可执行内存可用，翻译器未启用" : "不可用"), good: device.jitEnabled)
-            capabilityRow("签名 JIT 权限", device.jitAvailable ? "可用" : "不可用", good: device.jitAvailable)
-            capabilityRow("System File Reads", device.systemFileReadStatus, good: false)
-            capabilityRow("System File Writes", device.systemFileWriteStatus, good: false)
-            capabilityRow("Root Execution", device.rootExecutionStatus, good: device.rootExecutionAvailable)
+            capabilityRow("运行环境", device.environmentStatus, good: device.environmentStatus != "正在检测…")
+            capabilityRow("越狱类型", device.jailbreakKindStatus, good: !device.jailbreakKindStatus.isEmpty && device.jailbreakKindStatus != "无")
+            capabilityRow("TrollStore", device.trollStoreStatus, good: device.isTrollStore)
+            capabilityRow("平台应用签名", device.platformApplicationStatus, good: device.platformApplication == true)
+            capabilityRow("JIT 调试器", device.jitDebuggerAttached ? "已附加" : "未附加", good: device.jitDebuggerAttached)
+            capabilityRow("JIT 加速", device.jitEnabled ? "已启用" : (device.jitAvailable ? "可执行内存可用，翻译器未安装" : "不可用"), good: device.jitEnabled)
+            capabilityRow("系统文件读取", device.systemFileReadStatus, good: device.systemFileReadAvailable)
+            capabilityRow("系统文件写入", device.systemFileWriteStatus, good: device.systemFileWriteAvailable)
+            capabilityRow("Root 执行", device.rootExecutionStatus, good: device.rootExecutionAvailable)
             HStack {
-                Text("越狱根")
+                Text("越狱根路径")
                 Spacer()
                 Text(device.jailbreakRoot ?? "未检测到")
                     .font(.caption.monospaced())
@@ -190,18 +194,18 @@ struct OffloadPermissionSettingsView: View {
             Button {
                 probeDevice()
             } label: {
-                Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
+                Label("重新探测", systemImage: "arrow.clockwise")
             }
         } header: {
-            Text(AppLocalized("Device Capabilities"))
+            Text("设备能力")
         } footer: {
-            Text(AppLocalized("These values are detected from the current install. Host file rows become authorized only after a grant; Root Execution is marked verified only after a real terminal probe."))
+            Text("这里显示当前安装的实际探测结果。系统文件读写还需要宿主目录授权；Root 执行只在当前进程确实以 root 身份运行时显示已验证。")
         }
     }
 
     private func capabilityRow(_ title: String, _ value: String, good: Bool) -> some View {
         HStack {
-            Text(AppLocalized(String.LocalizationValue(title)))
+            Text(title)
             Spacer()
             Text(value)
                 .foregroundStyle(good ? .green : .secondary)
@@ -213,8 +217,9 @@ struct OffloadPermissionSettingsView: View {
         Task.detached(priority: .utility) {
             let canExecute = ProJITCanExecute()
             let installed = ISHKernel.jitRegionInstalled()
+            let debugger = ISHKernel.jitDebuggerAttached()
             await MainActor.run {
-                device.updateJITProbe(canExecute: canExecute, installed: installed)
+                device.updateJITProbe(canExecute: canExecute, installed: installed, debugger: debugger)
             }
         }
     }
