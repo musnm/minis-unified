@@ -1,0 +1,12 @@
+@@ -341,7 +360,7 @@ struct ToolsSettingsView: View {
+     private var accelFooter: String {
+         switch accelMode {
+         case LinuxAcceleration.automatic, LinuxAcceleration.jit:
+-            return AppLocalized("Minis tries the ARM64 translator automatically at launch when the signature grants executable memory. The status above reports the real installed region; when iOS denies the request, the shell continues with the gadget dispatcher and no setting is required.")
++            return "启动时会在签名允许执行内存的情况下自动尝试 ARM64 翻译器。上方状态显示实际安装结果；系统拒绝时会继续使用 gadget 分发器。"
+         case LinuxAcceleration.optimized:
+@@ -349,9 +368,9 @@ struct ToolsSettingsView: View {
+             // is what made "pick JIT → optimisations silently off" look
+             // intentional.
+-            return AppLocalized("Default Linux engine settings: gadget dispatcher, no executable memory used, live command progress with \r bars and a heartbeat. This switch covers the Linux engine only — the request-level optimisations (byte-stable prompt prefix, tools cache TTL, batched image eviction) have their own switch under Model Optimization.")
++            return "Linux 默认使用 gadget 分发器，不申请可执行内存，并保留实时命令进度。请求级优化在模型优化页面单独设置。"
