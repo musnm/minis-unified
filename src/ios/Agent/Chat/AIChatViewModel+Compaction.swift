@@ -21,12 +21,6 @@ extension AIChatViewModel {
         let perfStart = SendPerf.now()
         guard let entry = resolveCurrentEntry() else { return .ok }
         SendPerf.detail("check.resolveEntry", since: perfStart)
-        let contextOverride = ModKitRuntime.context.resolve(
-            modelWindow: entry.model.contextWindowTokens,
-            session: sessionId,
-            groupWindow: activeGroupContextLimit()
-        )
-        if !contextOverride.autoCompactEnabled { return .ok }
         let resolved = resolvedContextWindow(for: entry.model)
         let contextWindow = resolved.window
         guard contextWindow > 0 else { return .ok }
