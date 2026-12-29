@@ -66,14 +66,14 @@ checks = r'''
         precondition(value.window == 16000)
         context.set(.unlimited, for: "session")
         value = context.resolve(modelWindow: 128000, session: "session")
-        precondition(value.window == 128000 && !value.autoCompactEnabled)
+        precondition(value.window == 128000 && value.autoCompactEnabled)
         context.set(.inherit, for: "session")
         precondition(context.resolve(modelWindow: 128000, session: "session").window == 32000)
         context.globalMode = .inherit
         precondition(context.resolve(modelWindow: 128000, groupWindow: 48000).window == 48000)
         let reloadedContext = MMKContextWindowSettings(defaults: defaults)
         precondition(reloadedContext.globalMode == .inherit && reloadedContext.globalTokens == 32000)
-        print("PASS: context native window, global cap, session precedence, model bound, disabled compaction, group inheritance and persistence")
+        print("PASS: context native window, global cap, session precedence, model bound, independent compaction, group inheritance and persistence")
     }
 }
 '''

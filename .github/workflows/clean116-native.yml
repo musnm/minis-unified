@@ -1,0 +1,61 @@
+name: Unified native dependencies from source
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reverse-rootfs:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build aarch64 analysis tools
+        run: |
+          set -euo pipefail
+          mkdir -p out "reports/$GITHUB_RUN_ID"
+          python3 source-build/prepare_reverse_tools.py --upstream guest-build --build-tar out/reverse-rootfs.tar --report-dir "reports/$GITHUB_RUN_ID" 2>&1 | tee "reports/$GITHUB_RUN_ID/reverse-build.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clean116-reverse-rootfs
+          path: out/reverse-rootfs.tar
+          compression-level: 1
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean116-reverse-logs-${{ github.run_id }}
+          path: reports
+          retention-days: 7
+  native:
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_UPGRADE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize pinned iSH source
+        run: |
+          git submodule update --init --recursive --depth 1 -- deps/ish
+          test "$(git -C deps/ish rev-parse HEAD)" = '8a61cd5d3a6e226d6a56cfd556123b8658225f69'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 1.26.x
+          cache: false
+      - name: Rebuild native dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "reports/$GITHUB_RUN_ID"
+          python3 -u source-build/build_native.py 2>&1 | tee "reports/$GITHUB_RUN_ID/native-build.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clean116-native-deps
+          path: out
+          compression-level: 1
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean116-native-logs-${{ github.run_id }}
+          path: reports
+          retention-days: 7

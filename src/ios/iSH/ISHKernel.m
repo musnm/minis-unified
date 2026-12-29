@@ -1649,7 +1649,11 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     // translator falls back to gadgets anyway, but keeping ISH_JIT=0 makes
     // that explicit and skips a pointless mapping attempt.
     NSString *accelMode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
-    BOOL jitPref = [accelMode isEqualToString:@"jit"];
+    // A fresh install is automatic: try the translator when the signature or
+    // debugger permits it, then fall back to gadgets without blocking startup.
+    BOOL jitPref = accelMode.length == 0
+        || [accelMode isEqualToString:@"automatic"]
+        || [accelMode isEqualToString:@"jit"];
     setenv("ISH_JIT", jitPref ? "1" : "0", 1);
     if (jitPref) {
         [ISHKernel installJITRegionIfEnabled];
@@ -4134,8 +4138,10 @@ static const char **xnet_c_strings(NSArray<NSString *> *list, NSMutableArray *ke
 }
 
 + (BOOL)installJITRegionIfEnabled {
+    @synchronized(self) {
+    if (atomic_load(&g_jit_region_installed)) return YES;
     NSString *mode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
-    if (![mode isEqualToString:@"jit"]) {
+    if (mode.length > 0 && ![mode isEqualToString:@"automatic"] && ![mode isEqualToString:@"jit"]) {
         return NO;
     }
     NSInteger mb = [[NSUserDefaults standardUserDefaults] integerForKey:@"agent.jit.regionMB"];
@@ -4144,6 +4150,7 @@ static const char **xnet_c_strings(NSArray<NSString *> *list, NSMutableArray *ke
     BOOL ok = ish_ios_install_jit_region((size_t)mb << 20, &reason);
     if (!ok) NSLog(@"[JIT] region not installed: %@", reason);
     return ok;
+    }
 }
 
 @end

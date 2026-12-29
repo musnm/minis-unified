@@ -2,14 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<!-- TrollStore/jailbreak template, not for normal provisioning.
+         Only existing signature permissions are used; iOS decides availability.
+         source-build/sign_app.py strips launch-prohibited entitlements and
+         verifies the final app and extension signatures. -->
+	<key>platform-application</key>
 	<true/>
 	<key>com.apple.private.security.no-sandbox</key>
 	<true/>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.com.openminis.app</string>
-	</array>
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -18,7 +18,11 @@
 	<true/>
 	<key>get-task-allow</key>
 	<true/>
-	<key>platform-application</key>
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
 	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.openminis.app</string>
+	</array>
 </dict>
 </plist>

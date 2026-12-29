@@ -245,17 +245,14 @@ build_ish() {
     fi
 
     ISH_JIT_EMIT="false"
-    if [ "${ISH_JIT:-0}" = "1" ]; then ISH_JIT_EMIT="true"; fi
+    if [ "${ISH_JIT:-1}" = "1" ]; then ISH_JIT_EMIT="true"; fi
 
     # Check if already configured
     if [ ! -f "$BUILD_DIR/build.ninja" ]; then
         log_info "Configuring meson build..."
 
-        # [T-ios-aojit] -Djit=true -Djit_emit=false: the AOT-only runtime. It
-        # never maps executable memory (no JIT entitlement needed); it only
-        # installs translations from AOT images linked into the app
-        # (libish_aot.a). With no image, or with AOJIT switched off in the
-        # app (the default), blocks run on the gadget engine as before.
+        # Retain the gadget/AOT fallback. The live emitter is enabled by
+        # default for this build; ISH_JIT=0 produces an AOT-only emulator.
         meson setup "$BUILD_DIR" \
             --cross-file "$CROSS_FILE" \
             --buildtype="$MESON_BUILDTYPE" \

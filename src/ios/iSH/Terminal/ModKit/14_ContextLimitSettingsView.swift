@@ -13,11 +13,11 @@ public struct MMKContextLimitSettingsView: View {
                 Picker("模式", selection: $mode) {
                     Text("继承模型或模型组").tag(MMKContextLimitMode.inherit)
                     Text("自定义").tag(MMKContextLimitMode.custom)
-                    Text("不设上限／关闭自动压缩").tag(MMKContextLimitMode.unlimited)
+                    Text("不设自定义上限").tag(MMKContextLimitMode.unlimited)
                 }
                 if mode == .custom { TextField("Token 上限", text: $tokens) }
                 Text("自定义值不能突破模型原生窗口。单会话覆盖优先于全局默认。").font(.caption)
-                if mode == .unlimited { Text("不主动压缩历史；模型原生窗口仍然存在。服务端可能拒绝超窗请求。").font(.caption) }
+                if mode == .unlimited { Text("不设置额外上限；Pro 的自动压缩开关仍在 Agent Tools 中统一控制。").font(.caption) }
             }
             Button("保存") {
                 let n = max(1, Int(tokens) ?? 128000)

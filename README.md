@@ -1,38 +1,31 @@
-# Minis — OpenMinis 1.16 可编辑源码
+# Minis Unified — Pro + ModKit
 
-这是基于官方 OpenMinis 1.16 的社区修改工程，不是官方发行版。**此分支直接保存完整应用源码和 Xcode 工程，不需要从 IPA 提取源码，也不需要先应用 23 MB 的旧补丁。**
+独立的社区整合工程，以完整 Pro 应用为主体，ModKit 作为补充。应用源代码直接位于 `src/ios`，不依赖构建时从其他仓库拼接设置页。原项目、许可证及第三方声明保留；本工程不是 OpenMinis 官方发行版。
 
-- 源码分支：[`source-openminis-116`](https://github.com/musnm/minis-pro-kit/tree/source-openminis-116)
-- Xcode 工程：[src/ios/Minis.xcodeproj](src/ios/Minis.xcodeproj)
-- 设置与导航：[src/ios/Views/Settings](src/ios/Views/Settings)
-- 合并的扩展功能：[src/ios/iSH/Terminal/ModKit](src/ios/iSH/Terminal/ModKit)
-- 开发与构建：[BUILDING-EDITABLE.md](BUILDING-EDITABLE.md)
-- 来源锁定：[source-build/provenance.json](source-build/provenance.json)
-- 原始上游说明：[README.upstream.md](README.upstream.md)、[BUILDING.md](BUILDING.md)
-- 原补丁/CI 分支：[`clean-rebuild-openminis-116`](https://github.com/musnm/minis-pro-kit/tree/clean-rebuild-openminis-116)，历史保留，不覆盖。
+## 整合规则
 
-## 克隆并修改
+- 保留 Pro 的提供商、模型组、子 Agent、工具、优化、Soul、记忆、MCP、环境、存储、网络、同步、权限及其他原有功能。
+- 中转站在提供商组，GitHub 和思维在 Agent Runtime，宿主访问在开发者，逆向分析和目标 App 在逆向工具；不另设“扩展功能”集合。
+- 工具页保留 Pro 的引擎模式和代码区域控制，增加默认自动 JIT；上下文窗口复用 Pro 的容量计算与压缩流程，自动压缩只有 Pro 的一个开关。
+- 抓包和流量改写已移除，不随 ModKit 补充恢复。
+- 入口使用原生分组、彩色图标和组尾说明。ModKit 参考/辅助源码在 `vendor/modkit`；真正参与应用构建的是 `src/ios` 中的集成代码。
+
+## 构建与下载
+
+构建说明见 [BUILDING-UNIFIED.md](BUILDING-UNIFIED.md)，原生依赖从源码构建的 workflow 和最终 IPA workflow 均在本仓库。成功的最终构建发布到本仓库 Releases，包含 IPA、SHA-256、源码提交和签名报告；GitHub 自动附加对应源码归档。
 
 ```sh
-git clone --branch source-openminis-116 --recurse-submodules https://github.com/musnm/minis-pro-kit.git
-cd minis-pro-kit
-# 用编辑器直接修改 src/ios 下的源码。
-# 首次编译前，按 BUILDING-EDITABLE.md 构建未入库的原生依赖。
-open src/ios/Minis.xcodeproj
+git clone --recurse-submodules https://github.com/musnm/minis-unified.git
+cd minis-unified
+python3 source-build/check_runtime_repairs.py .
 ```
 
-源码分支是已合并后的工程：**不要再次应用 `ios-only.patch`，不要重跑旧的源码拼装流程覆盖自己的修改。** `clean116/` 中的脚本保留用于来源追踪和针对性检查；现有历史 CI 仍可能重新拼装固定输入，并不自动构建此分支的后续修改。后续开发按此分支的构建说明直接构建当前工作树。
+## 验证边界
 
-## 已核实的结果与限制
+源码检查、针对性宿主/上下文测试、Swift 语法、Release archive、签名、arm64、ZIP 和 SHA-256 在构建流程中验证。实际 iOS 启动、JIT、宿主系统文件访问、Root、目标 App 枚举和反编译需要真机验证，报告不会把这些标为已通过。
 
-- 真实 Swift 行为检查 [52163074916](https://github.com/musnm/minis-pro-kit/actions/runs/52163074916)：空思维默认值、无自动尾注、旧内置数据迁移、自定义数据持久化/删除、27 个设置根路由契约、临时宿主文件授权操作与上下文解析通过。
-- 真实模拟器 UI 检查 [52204234092](https://github.com/musnm/minis-pro-kit/actions/runs/52204234092)：**3 项测试、0 失败**；覆盖服务商新增/保存/持久化，以及两轮设置进入返回、行隔离、空思维页面。已核对测试 Git blob `400782947d587b6b37d80267560c6c3303a8e5e7` 与此源码的对应实现。先前交接中称该结果“仅服务商测试”不准确。
-- 设备 Release 归档 [52163529011](https://github.com/musnm/minis-pro-kit/actions/runs/52163529011) 和原样打包 [52286930446](https://github.com/musnm/minis-pro-kit/actions/runs/52286930446) 成功。打包来源、架构及校验和见 [reports/52286930446](reports/52286930446)。
-- 该包是 **unsigned / device-validation-pending**。模拟器通过不代表真机可用；正常签名安装、真机启动、JIT、真实宿主权限和真实网络/模型会话尚未验收。此前启动闪退包已撤回，不能作为成品。
-- 不是所有需求都已实现。具体缺失/部分实现/受限/待验收项见 [FEATURES.md](FEATURES.md)；HTTPS 叶证书签发未实现，若干模块未集成。不包含脱壳、签名校验绕过、trust-cache 修改或内核利用实现。
+JIT 默认在系统/签名允许时自动初始化，只有已安装翻译器区域才显示“已启用”；失败保留 gadget 回退。签名包含某个 entitlement 不代表当前 iOS 已授予运行能力。面向适用的 TrollStore/越狱安装，不保证普通重签安装具有这些权限。
 
-此发布只把已有可编辑源码、构建输入与证据永久存进 Git，不新增应用功能，也不声称完成全部功能/真机验收。源码树不包含构建机器的 DerivedData、已编译依赖、个人配置、签名证书或 IPA。
+## 来源与许可
 
-## 许可证与上游
-
-沿用上游 [GPLv3 LICENSE](LICENSE)，保留 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) 和源码中的版权声明。ModKit 的许可证声明保存在 [source-build/LICENSE.modkit](source-build/LICENSE.modkit)。固定输入为官方 `OpenMinis/OpenMinis@91901db77349579890c2449d607a19e93caf5274`、Pro 补丁 `3173270152/minis-ci-build@3266dc7d4694096aff518da1ef3d5dbb91a99408`、ModKit `musnm/minis-mod-kit@ed1f10e5807918f3492157519a2ba228b8768e8b`；完整元数据见来源文件。产品身份保持 Minis。
+来源提交记录在 [SOURCE_ORIGINS.md](SOURCE_ORIGINS.md)。保留 [上游 README](README.upstream.md)、[LICENSE](LICENSE)、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) 和 ModKit 原有声明。`source-build/provenance.json` 仅为导入基线的历史记录；每份新构建的精确来源在随包 `build-provenance.json` 中。

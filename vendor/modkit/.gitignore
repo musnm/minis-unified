@@ -1,5 +1,5 @@
 # 构建产物
-build/
+# build/ contains authored integration sources; keep it tracked.
 DerivedData/
 __pycache__/
 *.pyc

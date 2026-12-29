@@ -76,7 +76,15 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.providers")
 
                     NavigationLink(value: SettingsDestination.relay) {
-                        Label("中转站与额度", systemImage: "creditcard")
+                        Label {
+                            Text("中转站与额度")
+                        } icon: {
+                            Image(systemName: "creditcard")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.blue, in: Circle())
+                        }
                     }
                     .accessibilityIdentifier("settings.row.relay")
                     NavigationLink(value: SettingsDestination.modelGroups) {
@@ -168,6 +176,20 @@ struct SettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.row.soul")
+                    NavigationLink {
+                        ModKitPersonaView()
+                    } label: {
+                        Label {
+                            Text("思维")
+                        } icon: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.pink, in: Circle())
+                        }
+                    }
+                    .accessibilityIdentifier("settings.row.persona")
                     NavigationLink(value: SettingsDestination.memory) {
                         Label {
                             Text("Memory")
@@ -193,7 +215,15 @@ struct SettingsSheet: View {
                     }
                     .accessibilityIdentifier("settings.row.mcpIntegrations")
                     NavigationLink(value: SettingsDestination.github) {
-                        Label("GitHub 连接", systemImage: "chevron.left.forwardslash.chevron.right")
+                        Label {
+                            Text("GitHub 连接")
+                        } icon: {
+                            Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.gray, in: Circle())
+                        }
                     }
                     .accessibilityIdentifier("settings.row.github")
                     NavigationLink(value: SettingsDestination.environments) {
@@ -210,13 +240,28 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.environments")
                 }
 
-                Section("扩展功能") {
+                Section {
                     NavigationLink {
                         MMKHostAccessSettingsView(manager: ModKitRuntime.host)
                     } label: {
-                        Label("宿主访问", systemImage: "folder.badge.gearshape")
+                        Label {
+                            Text("宿主访问")
+                        } icon: {
+                            Image(systemName: "folder.badge.gearshape")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.orange, in: Circle())
+                        }
                     }
                     .accessibilityIdentifier("settings.row.hostAccess")
+                } header: {
+                    Text("开发者")
+                } footer: {
+                    Text("管理宿主目录与读写授权；挂载和写入仍受系统权限及逐次确认约束。")
+                }
+
+                Section {
                     NavigationLink {
                         MMKAnalysisSettingsView(
                             settings: ModKitRuntime.analysis,
@@ -224,15 +269,21 @@ struct SettingsSheet: View {
                             targets: { AnyView(MMKTargetAppsView(catalog: ModKitInstalledCatalog(), delivery: ModKitRuntime.analysisDelivery)) }
                         )
                     } label: {
-                        Label("逆向分析与目标 App", systemImage: "doc.text.magnifyingglass")
+                        Label {
+                            Text("逆向分析")
+                        } icon: {
+                            Image(systemName: "doc.text.magnifyingglass")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.purple, in: Circle())
+                        }
                     }
                     .accessibilityIdentifier("settings.row.analysis")
-                    NavigationLink {
-                        ModKitPersonaView()
-                    } label: {
-                        Label("思维注入", systemImage: "sparkles")
-                    }
-                    .accessibilityIdentifier("settings.row.persona")
+                } header: {
+                    Text("逆向工具")
+                } footer: {
+                    Text("检查分析工具、选择目标 App 并导出分析结果；可用范围取决于当前安装权限。")
                 }
 
                 Section("Storage") {
@@ -311,6 +362,11 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.backup")
                 }
 
+                // [T-net-ios-phase2] Built-in Tailscale + proxies.
+                // [T-ios-network-section] Its own section below Storage (it
+                // was one "Network" row in Agent Runtime): routing, proxies,
+                // Tailscale, and the Shell Container's DNS, which the Rootfs
+                // Management page also keeps.
                 Section("Network") {
                     NavigationLink(value: SettingsDestination.network) {
                         settingsRow("Network Routing", symbol: "network", color: .indigo)

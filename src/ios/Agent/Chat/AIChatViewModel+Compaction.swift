@@ -18,10 +18,15 @@ extension AIChatViewModel {
     /// capacity by the WRONG member's window, and sessions without a binding
     /// (e.g. iCloud-synced) skipped capacity checks entirely.
     func checkContextBeforeSend(site: String = "pre-send") -> ContextPolicy.CheckResult {
-        if !ModKitRuntime.context.resolve(modelWindow:0,session:sessionId).autoCompactEnabled { return .ok }
         let perfStart = SendPerf.now()
         guard let entry = resolveCurrentEntry() else { return .ok }
         SendPerf.detail("check.resolveEntry", since: perfStart)
+        let contextOverride = ModKitRuntime.context.resolve(
+            modelWindow: entry.model.contextWindowTokens,
+            session: sessionId,
+            groupWindow: activeGroupContextLimit()
+        )
+        if !contextOverride.autoCompactEnabled { return .ok }
         let resolved = resolvedContextWindow(for: entry.model)
         let contextWindow = resolved.window
         guard contextWindow > 0 else { return .ok }
@@ -299,7 +304,6 @@ extension AIChatViewModel {
     /// False for the exhausted-only tiers (windows under 64K), where a model
     /// summary never runs automatically and the ladder may collapse at once.
     func contextPolicyAllowsAutoCompact() -> Bool {
-        guard modKitAutoContextEnabled else { return false }
         guard let policy = currentContextPolicy()?.policy else { return false }
         return !policy.exhaustedOnly && policy.compactThreshold > 0
     }
@@ -361,7 +365,6 @@ extension AIChatViewModel {
     /// Returns the plan's result, or nil when nothing was re-planned.
     @discardableResult
     func replanTrim(site: String, allowCollapse: Bool) -> ContextTrimPlanner.Result? {
-        guard modKitAutoContextEnabled else { return nil }
         let perfWatermarks = SendPerf.now()
         guard let wm = currentWatermarks() else { return nil }
         SendPerf.detail("replan.currentWatermarks", since: perfWatermarks, "window=\(wm.window) mode=\(wm.mode.rawValue)")
@@ -462,7 +465,6 @@ extension AIChatViewModel {
     /// the ratio says "over", the existing valve (settleWithoutCompacting)
     /// sends once so the provider's count can correct the ratio.
     func trimmedOverHard() -> Bool {
-        guard modKitAutoContextEnabled else { return false }
         guard let wm = currentWatermarks() else { return false }
         let trimmed = effectiveAgentHistoryUncounted()
         let calibrated = trimMeasure()(trimmed)

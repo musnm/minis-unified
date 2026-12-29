@@ -235,7 +235,6 @@ struct AppearanceSettingsView: View {
     /// [T-stop-mode-longpress] OFF by default, also set from the stop button's long-press.
     @AppStorage(StopConfirmPolicy.settingsKey) private var confirmBeforeStopping: Bool = StopConfirmPolicy.defaultValue
     // [FIX-261106-06] The only way back from "Compact & Enable Auto-Compact".
-    @AppStorage(AIChatViewModel.autoCompactKey) private var autoCompact: Bool = false
     /// [T-thinking-auto-expand-toggle] When true (default, historical
     /// behavior) a NEW streaming thinking block auto-expands while reasoning
     /// streams. When false it stays collapsed until tapped. Read at
@@ -431,14 +430,6 @@ struct AppearanceSettingsView: View {
                 Text("Confirm Before Stopping")
             } footer: {
                 Text("Ask for confirmation when you tap the stop button while a task is running, so an accidental tap does not end a long run. Off by default. You can also long-press the stop button to switch.")
-            }
-
-            Section {
-                Toggle(AppLocalized("Auto-Compact"), isOn: $autoCompact)
-            } header: {
-                Text("Context")
-            } footer: {
-                Text("When a chat nears its model's context limit, compact older messages into a summary and send without asking. Off by default: Minis asks first. The \"Compact & Enable Auto-Compact\" button turns this on.")
             }
 
             Section {

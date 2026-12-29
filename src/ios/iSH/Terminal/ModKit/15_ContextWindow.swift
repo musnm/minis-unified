@@ -42,11 +42,11 @@ public final class MMKContextWindowSettings {
                                          isUserCap: modelWindow <= 0 || cap < modelWindow, autoCompactEnabled: true)
         }
         if let session, let value = overrides[session], value >= 0 {
-            if value == 0 { return MMKResolvedContextWindow(window: modelWindow, isUserCap: false, autoCompactEnabled: false) }
+            if value == 0 { return MMKResolvedContextWindow(window: modelWindow, isUserCap: false, autoCompactEnabled: true) }
             return capped(value)
         }
         switch globalMode {
-        case .unlimited: return MMKResolvedContextWindow(window: modelWindow, isUserCap: false, autoCompactEnabled: false)
+        case .unlimited: return MMKResolvedContextWindow(window: modelWindow, isUserCap: false, autoCompactEnabled: true)
         case .custom: return capped(globalTokens)
         case .inherit:
             if let groupWindow, groupWindow > 0 { return capped(groupWindow) }

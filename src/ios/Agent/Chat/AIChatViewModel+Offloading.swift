@@ -460,7 +460,6 @@ extension AIChatViewModel {
     ///   regardless of current context usage. Used after compaction to unconditionally slim down
     ///   the kept messages.
     func offloadContextIfNeeded(model: LLMModel, lastContextTokens: Int, force: Bool = false) {
-        guard force || modKitAutoContextEnabled else { return }
         // [T-ctx-user-cap] Build the policy the same way the capacity guards do,
         // or a 32K user cap lands in the native small-window tier and disables
         // offload (offloadThreshold == 0) for a model with ample room for it.

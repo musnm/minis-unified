@@ -1,0 +1,142 @@
+name: Minis repaired source final IPA
+on:
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: Verified native dependencies run
+        required: true
+        default: '52018122585'
+      native_repository:
+        description: Repository containing the successful native dependencies run
+        required: true
+        default: musnm/minis-pro-kit
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: runtime-final-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_UPGRADE: '1'
+jobs:
+  final:
+    runs-on: macos-26-intel
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check repaired sources
+        run: |
+          set -euo pipefail
+          python3 source-build/check_runtime_repairs.py .
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          files=list(Path('src/ios/iSH/Terminal/ModKit').glob('*.swift'))
+          files += [Path('src/ios/Views/Settings')/n for n in ['SettingsSheet.swift','ToolsSettingsView.swift','MountedFoldersSettingsView.swift','SoulSettingsView.swift']]
+          files += [Path('src/ios/Views/Settings')/n for n in ['OffloadPermissionSettingsView.swift','AppearanceSettingsView.swift']]
+          files += [Path('src/ios/Agent/Offload/OffloadPermissionManager.swift'), Path('src/ios/Agent/Chat/AIChatViewModel+Compaction.swift'), Path('src/ios/Agent/Chat/AIChatViewModel+Offloading.swift')]
+          files += [Path('src/ios/iSH/Terminal/ModKit/14_ContextLimitSettingsView.swift'), Path('src/ios/iSH/Terminal/ModKit/15_ContextWindow.swift')]
+          files.append(Path('src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift'))
+          for file in files:
+              subprocess.run(['xcrun','swiftc','-frontend','-parse','-swift-version','5',str(file)],check=True,timeout=60)
+          print('PASS: changed production Swift parses')
+          PY
+          python3 clean116/check_host_context.py .
+      - name: Initialize pinned iSH host source
+        run: |
+          set -euo pipefail
+          git submodule update --init --recursive --depth 1 -- deps/ish
+          test "$(git -C deps/ish rev-parse HEAD)" = '8a61cd5d3a6e226d6a56cfd556123b8658225f69'
+      - uses: actions/download-artifact@v4
+        with:
+          name: clean116-native-deps
+          repository: ${{ inputs.native_repository }}
+          run-id: ${{ inputs.native_run }}
+          github-token: ${{ github.token }}
+          path: native-payload
+      - uses: actions/download-artifact@v4
+        with:
+          name: clean116-reverse-rootfs
+          repository: ${{ inputs.native_repository }}
+          run-id: ${{ inputs.native_run }}
+          github-token: ${{ github.token }}
+          path: reverse-payload
+      - name: Prepare build tools
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for tool in ninja pkg-config; do
+            if ! brew list "$tool" >/dev/null 2>&1; then brew install "$tool"; fi
+          done
+          python3 -m venv "$RUNNER_TEMP/archive-tools"
+          "$RUNNER_TEMP/archive-tools/bin/pip" install --disable-pip-version-check --timeout 60 --retries 2 meson
+          echo "$RUNNER_TEMP/archive-tools/bin" >> "$GITHUB_PATH"
+          echo "$GITHUB_WORKSPACE" >> "$GITHUB_PATH"
+          xcodebuild -downloadComponent MetalToolchain
+      - name: Assemble current committed source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_RUN: ${{ inputs.native_run }}
+          NATIVE_REPOSITORY: ${{ inputs.native_repository }}
+        run: |
+          set -euo pipefail
+          python3 source-build/assemble_current.py 2>&1 | tee out/assembly.log
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+      - name: Archive repaired application
+        run: |
+          set -euo pipefail
+          xcodebuild -project src/ios/Minis.xcodeproj -scheme Minis -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DerivedData" -archivePath "$RUNNER_TEMP/Minis.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' 2>&1 | tee out/xcodebuild.log
+      - name: Sign and package final IPA
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          app=$(find "$RUNNER_TEMP/Minis.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          ditto "$app" "$RUNNER_TEMP/package/Payload/$(basename "$app")"
+          app="$RUNNER_TEMP/package/Payload/$(basename "$app")"
+          python3 source-build/sign_app.py --app "$app" --source . --report out/signatures.json
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+          lipo "$app/$executable" -verify_arch arm64
+          (cd "$RUNNER_TEMP/package" && zip -qry "$GITHUB_WORKSPACE/out/Minis-runtime-repaired.ipa" Payload)
+          unzip -tq out/Minis-runtime-repaired.ipa
+          (cd out && shasum -a 256 Minis-runtime-repaired.ipa > SHA256SUMS)
+          printf '%s\n' 'Build and signature checks completed. Actual device host permissions, app enumeration, JIT and decompiler runtime remain unverified.' > out/VALIDATION.txt
+      - name: Upload final deliverable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minis-runtime-repaired-final
+          path: |
+            out/Minis-runtime-repaired.ipa
+            out/SHA256SUMS
+            out/build-provenance.json
+            out/signatures.json
+            out/VALIDATION.txt
+          retention-days: 30
+          if-no-files-found: error
+      - name: Publish final IPA and source-linked validation report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="unified-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:8}"
+          cat > out/RELEASE.md <<EOF
+          Pro is the application base. ModKit additions are integrated into the native settings groups. Packet capture and rewriting remain removed.
+
+          Source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
+          Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+
+          Checked: unified source contracts; focused host/context behavior; Swift parse; Xcode Release archive; launch-safe signatures; arm64; ZIP integrity; SHA-256.
+          Not device-validated: app startup on physical iOS, JIT availability under the installed signature, system-file permissions, root execution, target app catalog and decompiler runtime. JIT is attempted automatically only when the OS grants executable memory; a signed entitlement alone does not prove availability. Intended for supported TrollStore/jailbreak installation, not normal App Store provisioning.
+          EOF
+          gh release create "$tag" out/Minis-runtime-repaired.ipa out/SHA256SUMS out/build-provenance.json out/signatures.json out/VALIDATION.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Minis Unified $GITHUB_RUN_NUMBER" --notes-file out/RELEASE.md
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-final-diagnostics-${{ github.run_id }}
+          path: out/*.log
+          retention-days: 7
+          if-no-files-found: ignore

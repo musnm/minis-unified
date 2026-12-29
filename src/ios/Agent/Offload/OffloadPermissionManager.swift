@@ -1531,32 +1531,66 @@ final class OffloadPermissionManager: ObservableObject {
     }
 }
 
-// MARK: - Device capabilities (Settings → Permissions → Section 4)
+// MARK: - Device capabilities (Settings → Permissions)
 
-/// Read-only probe behind the jailbreak-only section of the permissions screen.
-///
-/// The actual host-filesystem / JIT plumbing lands with the device-capability
-/// work (§2.1). Keeping the probe separate means this screen stays honest on a
-/// stock device: the section is not rendered at all unless a jailbreak is
-/// detected.
+/// Read-only device probe. It reports potential device support separately from
+/// the host-access grants and from the JIT region actually installed by iSH.
 @MainActor
 final class PermissionDeviceCapabilities: ObservableObject {
     static let shared = PermissionDeviceCapabilities()
 
-    @Published private(set) var isJailbroken: Bool = false
+    @Published private(set) var isJailbroken = false
+    @Published private(set) var isTrollStore = false
+    @Published private(set) var platformApplication: Bool?
+    @Published private(set) var jailbreakRoot: String?
+    @Published private(set) var systemFileReadAvailable = false
+    @Published private(set) var systemFileWriteAvailable = false
+    @Published private(set) var rootExecutionAvailable = false
+    @Published private(set) var jitAvailable = false
+    @Published private(set) var jitRegionInstalled = false
     @Published private(set) var lastProbe: Date?
 
     private init() { probe() }
 
     func probe() {
-        let fm = FileManager.default
-        let markers = ["/var/jb", "/usr/libexec/cydia", "/Applications/Cydia.app",
-                       "/private/var/lib/dpkg", "/usr/sbin/sshd"]
-        let found = markers.contains { fm.fileExists(atPath: $0) }
-            || ProcessInfo.processInfo.environment["JB_ROOT"] != nil
-        isJailbroken = found
+        let environment = DeviceEnvironmentInfo.current
+        isJailbroken = environment.isJailbroken
+        isTrollStore = environment.isTrollStore
+        platformApplication = environment.platformApplication
+        jailbreakRoot = environment.jailbreakRoot
+        systemFileReadAvailable = environment.isJailbroken && environment.jailbreakRoot != nil
+        systemFileWriteAvailable = systemFileReadAvailable
+        rootExecutionAvailable = false
+        jitRegionInstalled = ISHKernel.jitRegionInstalled()
+        // ProJITCanExecute is run asynchronously by the view because it performs
+        // a real executable-memory allocation and call self-test.
+        jitAvailable = jitRegionInstalled
         lastProbe = Date()
     }
 
-    var jitEnabled: Bool { LinuxAcceleration.isJIT }
+    func updateJITProbe(canExecute: Bool, installed: Bool) {
+        jitAvailable = canExecute || installed
+        jitRegionInstalled = installed
+        lastProbe = Date()
+    }
+
+    var jitEnabled: Bool { jitRegionInstalled }
+
+    var systemFileReadStatus: String {
+        if ModKitRuntime.host.permission(for: "/") != nil { return "已授权，实际读取待验证" }
+        return DeviceEnvironmentInfo.isDetectionComplete ? "未授权，实际读取待验证" : "检测中…"
+    }
+
+    var systemFileWriteStatus: String {
+        switch ModKitRuntime.host.permission(for: "/") {
+        case .readWrite: return "已授权，实际写入待验证"
+        case .readOnly: return "只读授权"
+        default: return DeviceEnvironmentInfo.isDetectionComplete ? "未授权，实际写入待验证" : "检测中…"
+        }
+    }
+
+    var rootExecutionStatus: String {
+        guard isJailbroken || isTrollStore else { return "不可用" }
+        return rootExecutionAvailable ? "已验证" : "可用性待终端验证"
+    }
 }

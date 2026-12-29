@@ -71,7 +71,7 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
 
 struct ToolsSettingsView: View {
     @AppStorage(AgentToolSwitch.browser.key) private var browserEnabled: Bool = AgentToolSwitch.browser.defaultValue
-    @AppStorage(LinuxAcceleration.modeKey) private var accelMode: String = LinuxAcceleration.optimized
+    @AppStorage(LinuxAcceleration.modeKey) private var accelMode: String = LinuxAcceleration.defaultMode
     @AppStorage("agent.jit.regionMB") private var jitRegionMB: Int = 32
     /// [T-device-shell] `agent.run.environment` — app / device / hybrid.
     @AppStorage(AgentRunEnvironment.key) private var runEnvironment: String = AgentRunEnvironment.app.rawValue
@@ -86,6 +86,7 @@ struct ToolsSettingsView: View {
     @State private var notificationsDenied = false
     @State private var environmentRefresh = 0
     @AppStorage("reverse.stealth.enabled") private var browserPrivacyEnabled = true
+    @AppStorage(AIChatViewModel.autoCompactKey) private var autoCompact: Bool = false
     // [T-tool-loading-mode] Mirrors ToolLoadingSettings.globalMode. Deliberately
     // @State, not @AppStorage: the value is a rawValue Int and the resolver must
     // stay the single decoder for legacy/Android-written values.
@@ -94,13 +95,10 @@ struct ToolsSettingsView: View {
     var body: some View {
         let _ = environmentRefresh
         Form {
-            // [T-linux-acceleration] Three mutually exclusive modes, exactly as
-            // asked: stock upstream behaviour, the ARM64 JIT translator, or the
-            // request/UX optimisation set. JIT is separated from the
-            // optimisation bundle on purpose — mixing them makes an A/B
-            // measurement meaningless.
+            // Keep Pro's engine controls; a fresh install uses automatic JIT.
             Section {
                 Picker(selection: $accelMode) {
+                    Text("自动（权限允许时启用 JIT）").tag(LinuxAcceleration.automatic)
                     Text(AppLocalized("Source Default")).tag(LinuxAcceleration.source)
                     Text(AppLocalized("JIT Kernel")).tag(LinuxAcceleration.jit)
                     Text(AppLocalized("Optimized")).tag(LinuxAcceleration.optimized)
@@ -109,8 +107,7 @@ struct ToolsSettingsView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-
-                if accelMode == LinuxAcceleration.jit {
+                if accelMode == LinuxAcceleration.automatic || accelMode == LinuxAcceleration.jit {
                     Stepper(value: $jitRegionMB, in: 16...96, step: 16) {
                         HStack {
                             Text(AppLocalized("Code Region"))
@@ -118,30 +115,29 @@ struct ToolsSettingsView: View {
                             Text("\(jitRegionMB) MB").foregroundColor(.secondary)
                         }
                     }
-                    HStack {
-                        Text(AppLocalized("JIT Acceleration"))
-                        Spacer()
-                        Text(directJITAvailable == nil ? "—" : directJITAvailable == true ? "可执行内存可用" : "不可用")
-                            .foregroundStyle(directJITAvailable == true ? Color.green : Color.secondary)
-                    }
-                    HStack {
-                        Text(AppLocalized("Debugger"))
-                        Spacer()
-                        Text(jitDebugger == nil ? "—"
-                             : (jitDebugger! ? AppLocalized("Attached") : AppLocalized("Not Attached")))
-                            .foregroundColor(jitDebugger == true ? Color.green : Color.secondary)
-                    }
-                    HStack {
-                        Text("翻译器区域")
-                        Spacer()
-                        Text(jitRegionInstalled == nil ? "—" : jitRegionInstalled == true ? "已安装" : "未安装")
-                            .foregroundColor(jitRegionInstalled == true ? .green : .secondary)
-                    }
-                    Button {
-                        showJITSetup = true
-                    } label: {
-                        Label(LKey("Set Up JIT…"), systemImage: "bolt.fill")
-                    }
+                }
+                HStack {
+                    Label("JIT 加速", systemImage: "bolt.fill")
+                    Spacer()
+                    Text(jitStatusText)
+                        .foregroundStyle(jitStatusColor)
+                }
+                HStack {
+                    Text(AppLocalized("Debugger"))
+                    Spacer()
+                    Text(jitDebugger == nil ? "—" : (jitDebugger! ? AppLocalized("Attached") : AppLocalized("Not Attached")))
+                        .foregroundColor(jitDebugger == true ? .green : .secondary)
+                }
+                HStack {
+                    Text("可执行内存")
+                    Spacer()
+                    Text(directJITAvailable == nil ? "—" : (directJITAvailable == true ? "可用" : "不可用"))
+                        .foregroundColor(directJITAvailable == true ? .green : .secondary)
+                }
+                Button {
+                    showJITSetup = true
+                } label: {
+                    Label(LKey("Check JIT Setup…"), systemImage: "arrow.clockwise.circle")
                 }
             } header: {
                 Text(AppLocalized("Linux Acceleration"))
@@ -223,6 +219,19 @@ struct ToolsSettingsView: View {
             } footer: {
                 Text(AppLocalized("DeepSeek and Claude models can each be switched between Optimization Logic and the App Default request path."))
             }
+
+            Section {
+                Toggle(AppLocalized("Auto-Compact"), isOn: $autoCompact)
+                NavigationLink {
+                    MMKContextLimitSettingsView(settings: ModKitRuntime.context)
+                } label: {
+                    Label("上下文窗口", systemImage: "text.alignleft")
+                }
+            } header: {
+                Text("Context")
+            } footer: {
+                Text(AppLocalized("When a chat nears its model's context limit, older messages are compacted into a summary and sent without asking. The context window row adds an optional model or session cap; it does not replace Pro's Auto-Compact setting."))
+            }
             userAskSections
             // [T-sub-agents-v1] No Agents section here, and deliberately not
             // even a read-only pointer row: the switch belongs to the Sub Agents
@@ -235,26 +244,13 @@ struct ToolsSettingsView: View {
             // (minis-config, a settings reset) may have changed it while this
             // view was off screen.
             toolLoadingMode = ToolLoadingSettings.globalMode
-            Task {
-                let available = await Task.detached(priority: .utility) { ProJITCanExecute() }.value
-                directJITAvailable = available
-                jitRegionInstalled = ISHKernel.jitRegionInstalled()
-            }
-            // Probe once per appearance: the probe is a real `brk` and has no
-            // business running on every redraw.
-            jitDebugger = ISHKernel.jitDebuggerAttached()
-
+            refreshJITState()
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceEnvironmentDidUpdate)) { _ in
             environmentRefresh += 1
         }
-        .onChange(of: accelMode) { mode in
-            if mode == LinuxAcceleration.jit, directJITAvailable == false, ISHKernel.jitDebuggerAttached() == false {
-                // Manual acquisition: the user has to attach StikDebug (or use
-                // TrollStore) before a region can be obtained. Do not pretend
-                // the switch alone turned JIT on.
-                showJITSetup = true
-            }
+        .onChange(of: showJITSetup) { showing in
+            if !showing { refreshJITState() }
         }
         .sheet(isPresented: $showJITSetup) {
             JITSetupSheet(attached: $jitDebugger)
@@ -263,6 +259,34 @@ struct ToolsSettingsView: View {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             notificationsDenied = status == .denied
         }
+    }
+
+    private func refreshJITState() {
+        Task.detached(priority: .utility) {
+            _ = ISHKernel.installJITRegionIfEnabled()
+            let available = ProJITCanExecute()
+            let installed = ISHKernel.jitRegionInstalled()
+            let debugger = ISHKernel.jitDebuggerAttached()
+            await MainActor.run {
+                directJITAvailable = available
+                jitRegionInstalled = installed
+                jitDebugger = debugger
+            }
+        }
+    }
+
+    private var jitStatusText: String {
+        if jitRegionInstalled == true { return "已启用" }
+        if accelMode == LinuxAcceleration.source || accelMode == LinuxAcceleration.optimized {
+            return "当前模式未请求 JIT（切换后重启生效）"
+        }
+        if directJITAvailable == true { return "可执行内存可用，翻译器未启用" }
+        if directJITAvailable == false { return "不可用或未授予签名权限" }
+        return "检测中…"
+    }
+
+    private var jitStatusColor: Color {
+        jitRegionInstalled == true ? .green : .secondary
     }
 
     /// [T-device-shell] Options the picker may show on this device.
@@ -316,8 +340,8 @@ struct ToolsSettingsView: View {
 
     private var accelFooter: String {
         switch accelMode {
-        case LinuxAcceleration.jit:
-            return AppLocalized("Runs the ARM64 translator instead of the gadget dispatcher. iOS 26/27 only grants executable memory to an attached debugger or a platform binary, so JIT needs StikDebug or a TrollStore install. Allocated once at launch; 32 MB covers most sessions. Restart the app after setup.")
+        case LinuxAcceleration.automatic, LinuxAcceleration.jit:
+            return AppLocalized("Minis tries the ARM64 translator automatically at launch when the signature grants executable memory. The status above reports the real installed region; when iOS denies the request, the shell continues with the gadget dispatcher and no setting is required.")
         case LinuxAcceleration.optimized:
             // [T-opt-decouple] This footer used to advertise the request-side
             // optimisation set (byte-stable prefix, 1h tools TTL, batched image
@@ -388,20 +412,29 @@ struct ToolsSettingsView: View {
 
 // MARK: - Acceleration modes
 
-/// The three modes the Linux page offers. One setting drives both the engine
-/// (JIT vs stock) and the request/UX optimisation set, so "which mode am I in"
-/// has exactly one answer.
+/// One engine preference, with automatic JIT as the fresh-install default.
+/// Request/model optimizations keep their independent Pro settings.
 enum LinuxAcceleration {
     static let modeKey = "agent.linux.acceleration.mode"
+    static let automatic = "automatic"
+    static let defaultMode = automatic
     static let source = "source"
     static let jit = "jit"
     static let optimized = "optimized"
 
     static var current: String {
-        UserDefaults.standard.string(forKey: modeKey) ?? optimized
+        let defaults = UserDefaults.standard
+        if let stored = defaults.string(forKey: modeKey) { return stored }
+        defaults.set(defaultMode, forKey: modeKey)
+        return defaultMode
     }
 
-    static var isJIT: Bool { current == jit }
+    static var jitRequested: Bool {
+        current == automatic || current == jit
+    }
+
+    /// True only after the kernel installed and retained a working translator region.
+    static var isJIT: Bool { ISHKernel.jitRegionInstalled() }
     static var isOptimized: Bool { current == optimized }
 }
 
@@ -913,13 +946,6 @@ struct ModelOptimizationSettingsView: View {
                 }
             } footer: {
                 Text(AppLocalized("Optimization Logic keeps the prompt prefix byte-stable and extends the tools cache TTL to 1 hour. App Default sends the request the way the app has always sent it — note that stable key ordering (.sortedKeys) still applies under App Default, because it is an unconditional correctness/determinism pass in the JSON encoder, not part of the optimisation set: an A/B comparison therefore measures the optimisation logic itself, not key ordering. A per-model choice wins over the global mode above."))
-            }
-            Section {
-                NavigationLink {
-                    MMKContextLimitSettingsView(settings: ModKitRuntime.context)
-                } label: {
-                    Label("上下文窗口", systemImage: "text.alignleft")
-                }
             }
         }
         .navigationTitle(LKey("Model Optimization"))
