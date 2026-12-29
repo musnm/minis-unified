@@ -1,0 +1,19 @@
+                 .onChange(of: globalMode) { newValue in
+                     ModelOptimizationSettings.setGlobalMode(newValue)
+                 }
+             } header: {
+-                Text(AppLocalized("Global"))
++                Text("全局")
+             } footer: {
+-                Text(AppLocalized("Applies to every model unless a model below sets its own mode. Sessions keep the mode they were created with, so changing this does not affect conversations that are already running."))
++                Text("此设置适用于所有模型，除非下方为某个模型单独指定。会话会保留创建时的模式，修改默认值不会影响正在运行的对话。")
+             }
+@@ -945,7 +964,7 @@ struct ModelOptimizationSettingsView: View {
+                     }
+                 }
+             } footer: {
+-                Text(AppLocalized("Optimization Logic keeps the prompt prefix byte-stable and extends the tools cache TTL to 1 hour. App Default sends the request the way the app has always sent it — note that stable key ordering (.sortedKeys) still applies under App Default, because it is an unconditional correctness/determinism pass in the JSON encoder, not part of the optimisation set: an A/B comparison therefore measures the optimisation logic itself, not key ordering. A per-model choice wins over the global mode above."))
++                Text("优化逻辑会保持提示词前缀稳定，并将工具缓存时间延长到 1 小时。应用默认沿用原请求路径；JSON 键仍会排序以保证结果稳定。单模型设置优先于上方全局模式。")
+             }
+         }
+         .navigationTitle(LKey("Model Optimization"))
