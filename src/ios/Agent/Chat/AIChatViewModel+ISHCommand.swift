@@ -56,8 +56,7 @@ extension AIChatViewModel {
                 if let reason = Self.deviceFallbackReason(deviceResult) {
                     logger.info("[DeviceShell] hybrid fallback → app: \(reason)")
                     let appResult = try await runAppEnvironmentCommand(command, timeout: effectiveTimeout,
-                                                                       lineCallback: lineCallback,
-                                                                       partialCallback: partialCallback)
+                                                                       lineCallback: lineCallback, partialCallback: partialCallback)
                     return CommandResult(
                         output: "[fallback: app] the device shell could not run this command (\(reason)); "
                             + "it ran in the app environment instead.\n" + appResult.output,
@@ -215,9 +214,7 @@ extension AIChatViewModel {
         // "RUNNING" forever in crash reports and making `hasRunningCommand` a
         // one-way latch that pinned keep-alive on for the rest of the process.
         //
-        // Deliberately do-catch rather than `defer { Task { … } }`: a detached
-        // Task spawned from a defer during CANCELLATION is exactly the case that
-        // may never be scheduled, which is the main path we need to cover. An
+        // Deliberately do-catch rather than `defer { Task { … } }`: an
         // `await` on the error path is structured and always runs. `exitCode`
         // stays nil so the entry records an abort, not a fake exit status.
         let result: ISHCommandResult
@@ -282,8 +279,7 @@ extension AIChatViewModel {
     /// Two passes are applied in order:
     ///
     /// **Pass 1 — carriage-return folding**
-    /// A real TTY processes `\r` by moving the cursor to column 0, causing subsequent
-    /// characters to overwrite what was already on that line.  Pipe-captured output has
+    /// A real TTY processes `\r` by moving the cursor to column 0, causing subsequent text to overwrite what was already on that line.  Pipe-captured output has
     /// no TTY, so every `\r`-update is stored verbatim.  Tools like yt-dlp, curl, wget,
     /// and rsync can emit hundreds of progress lines that are pure noise for the model.
     /// We replay the same cursor logic: within each newline-delimited chunk, split on `\r`
@@ -496,10 +492,8 @@ struct DeviceEnvironmentInfo {
         guard !kinds.isEmpty else {
             return AppLocalized("未检测到越狱或 TrollStore 标记，设备终端入口暂不可用。应用内 Linux、共享目录及已授权的外部目录仍可使用；此检测不代表宿主文件的实际读写权限。", comment: "Runtime environment footer: App Store build")
         }
-        let evidenceText = evidence.isEmpty
-            ? AppLocalized("no supporting markers", comment: "Runtime environment footer: empty evidence list")
-            : evidence.joined(separator: ", ")
-        return AppLocalized("Detected: \(shortLabel). Markers: \(evidenceText).", comment: "Runtime environment footer: detected markers")
+        let evidenceText = evidence.isEmpty ? "无" : evidence.joined(separator: "、")
+        return "已检测到：\(shortLabel)。证据：\(evidenceText)。平台签名：\(platformApplication == true ? "是" : platformApplication == false ? "否" : "未查询")。根路径：\(jailbreakRoot ?? "无")。"
     }
 
     // MARK: Detection
