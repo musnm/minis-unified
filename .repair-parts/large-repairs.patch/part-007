@@ -1,0 +1,29 @@
+@@ -180,8 +180,27 @@ struct ToolsSettingsView: View {
+                 } label: {
+                     Label("终端设置", systemImage: "terminal")
+                 }
++                if DeviceEnvironmentInfo.isDetectionComplete {
++                    HStack {
++                        Text("检测到的环境")
++                        Spacer()
++                        Text(DeviceEnvironmentInfo.current.shortLabel)
++                            .foregroundStyle(.secondary)
++                    }
++                    if let root = DeviceEnvironmentInfo.current.jailbreakRoot {
++                        HStack {
++                            Text("越狱根路径")
++                            Spacer()
++                            Text(root)
++                                .font(.caption.monospaced())
++                                .foregroundStyle(.secondary)
++                                .lineLimit(1)
++                                .truncationMode(.middle)
++                        }
++                    }
++                }
+             } header: {
+-                Text(LKey(AppLocalized("Runtime Environment", comment: "Settings section header: where shell commands run")))
++                Text("运行环境")
+             } footer: {
+                 Text(environmentFooter)
+             }
