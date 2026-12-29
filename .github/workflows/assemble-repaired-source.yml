@@ -26,7 +26,7 @@ jobs:
           }
           for name, (size, sha) in expected.items():
               data = Path(name).read_bytes()
-              actual = hashlib.sha1(f'blob {len(data)}\\0'.encode() + data).hexdigest()
+              actual = hashlib.sha1(b'blob ' + str(len(data)).encode() + bytes([0]) + data).hexdigest()
               assert (len(data), actual) == (size, sha), (name, len(data), actual)
           print('PASS: repaired source blobs match local transfer')
           PY
