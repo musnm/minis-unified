@@ -175,8 +175,9 @@ struct OffloadPermissionSettingsView: View {
         Section {
             capabilityRow("JIT Acceleration", device.jitEnabled ? "已启用" : (device.jitAvailable ? "可执行内存可用，翻译器未启用" : "不可用"), good: device.jitEnabled)
             capabilityRow("签名 JIT 权限", device.jitAvailable ? "可用" : "不可用", good: device.jitAvailable)
-            capabilityRow("System File Reads", device.systemFileReadStatus, good: false)
-            capabilityRow("System File Writes", device.systemFileWriteStatus, good: false)
+            capabilityRow("JIT 调试器", device.jitDebuggerAttached ? "已附加" : "未附加", good: device.jitDebuggerAttached)
+            capabilityRow("System File Reads", device.systemFileReadStatus, good: device.systemFileReadAvailable)
+            capabilityRow("System File Writes", device.systemFileWriteStatus, good: device.systemFileWriteAvailable)
             capabilityRow("Root Execution", device.rootExecutionStatus, good: device.rootExecutionAvailable)
             HStack {
                 Text("越狱根")
@@ -213,8 +214,9 @@ struct OffloadPermissionSettingsView: View {
         Task.detached(priority: .utility) {
             let canExecute = ProJITCanExecute()
             let installed = ISHKernel.jitRegionInstalled()
+            let debugger = ISHKernel.jitDebuggerAttached()
             await MainActor.run {
-                device.updateJITProbe(canExecute: canExecute, installed: installed)
+                device.updateJITProbe(canExecute: canExecute, installed: installed, debugger: debugger)
             }
         }
     }
