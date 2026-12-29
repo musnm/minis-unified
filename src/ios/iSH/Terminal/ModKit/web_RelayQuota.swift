@@ -33,16 +33,20 @@ public struct MMKRelayAccount: Codable, Identifiable, Sendable {
     public var requiresPinnedCert: Bool
     public var pinnedCertSHA256: String?
     public var createdAt = Date()
+    /// Last successfully fetched quota, kept with the account so it remains
+    /// visible after leaving the editor or relaunching Settings.
+    public var quota: MMKRelayQuota?
 
     public init(name: String, baseURL: String, tokenKey: String = UUID().uuidString,
                 userAgent: String? = nil, requiresPinnedCert: Bool = false,
-                pinnedCertSHA256: String? = nil) {
+                pinnedCertSHA256: String? = nil, quota: MMKRelayQuota? = nil) {
         self.name = name
         self.baseURL = baseURL
         self.tokenKey = tokenKey
         self.userAgent = userAgent
         self.requiresPinnedCert = requiresPinnedCert
         self.pinnedCertSHA256 = pinnedCertSHA256
+        self.quota = quota
     }
 }
 
@@ -104,16 +108,28 @@ public final class MMKRelayStore: ObservableObject {
     }
 
     public func upsert(_ account: MMKRelayAccount) {
-        if let index = accounts.firstIndex(where: { $0.id == account.id }) {
-            accounts[index] = account
+        var next = accounts
+        if let index = next.firstIndex(where: { $0.id == account.id }) {
+            next[index] = account
         } else {
-            accounts.append(account)
+            next.append(account)
         }
+        // Assign the complete array and publish explicitly. Mutating an element
+        // through a published array is not a reliable SwiftUI invalidation on
+        // every supported OS version.
+        accounts = next
         persist()
     }
 
+    public func updateQuota(_ quota: MMKRelayQuota, for id: UUID) {
+        guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        var account = accounts[index]
+        account.quota = quota
+        upsert(account)
+    }
+
     public func remove(id: UUID) {
-        if let account=accounts.first(where: { $0.id == id }) {
+        if let account = accounts.first(where: { $0.id == id }) {
             MMKRelayTokenStore.delete(account.tokenKey)
         }
         accounts.removeAll { $0.id == id }
@@ -201,8 +217,12 @@ public final class MMKRelayClient: NSObject {
     private func makeRequest(path: String, account: MMKRelayAccount,
                              method: String = "GET", body: Data? = nil) throws -> URLRequest {
         let base = try Self.validate(account.baseURL)
-        guard let url = URL(string: path, relativeTo: base) else {
-            throw MMKRelayError.invalidURL(account.baseURL)
+        // URL(string:relativeTo:) treats a base without a trailing slash as a
+        // file URL and silently drops its final path component. Relay gateways
+        // are often mounted under /api, so append path components explicitly.
+        var url = base
+        for component in path.split(separator: "/") {
+            url.appendPathComponent(String(component))
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
