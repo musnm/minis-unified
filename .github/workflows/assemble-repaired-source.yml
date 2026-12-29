@@ -13,9 +13,9 @@ jobs:
       - name: Assemble and verify repaired sources
         run: |
           set -euo pipefail
-          cat .repair-parts/AIChatViewModel+ISHCommand.swift/part-* > src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift
-          cat .repair-parts/OffloadPermissionManager.swift/part-* > src/ios/Agent/Offload/OffloadPermissionManager.swift
-          cat .repair-parts/ToolsSettingsView.swift/part-* > src/ios/Views/Settings/ToolsSettingsView.swift
+          git checkout 7ae5e1d9007b9f0e1b0b92e200c3dce0cec4cb6d -- src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/ToolsSettingsView.swift
+          git apply --check .repair-parts/large-repairs.patch
+          git apply .repair-parts/large-repairs.patch
           python3 - <<'PY'
           import hashlib
           from pathlib import Path
@@ -34,7 +34,7 @@ jobs:
           git config user.name musnm
           git config user.email lyc025915@gmail.com
           git add src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/ToolsSettingsView.swift
-          git add -u .repair-parts .github/workflows/assemble-repaired-source.yml || true
+          git add -u
           git diff --cached --check
           git commit -m 'Restore complete repaired device and tools sources'
           git push origin HEAD:main
