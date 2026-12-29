@@ -1,0 +1,16 @@
+diff --git a/src/ios/Views/Settings/ToolsSettingsView.swift b/src/ios/Views/Settings/ToolsSettingsView.swift
+index c5e60b7..9d39ab9 100644
+--- a/src/ios/Views/Settings/ToolsSettingsView.swift
++++ b/src/ios/Views/Settings/ToolsSettingsView.swift
+@@ -41,9 +41,9 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
+         case .app:
+             return AppLocalized("命令在应用内的 Linux 环境运行，可访问 Alpine 文件系统、共享目录和已授权的挂载目录；宿主目录仍受当前应用权限限制。", comment: "Runtime environment option description: app")
+         case .device:
+-            return AppLocalized("Commands run on the device itself (jailbreak paths included). Files under /var/minis stay mapped to the app.", comment: "Runtime environment option description: device")
++            return "命令直接在 iOS 设备上运行，可访问越狱路径；/var/minis 下的文件仍映射到应用环境。"
+         case .hybrid:
+-            return AppLocalized("Device binaries are used when they exist, otherwise the command falls back to the app's Linux environment.", comment: "Runtime environment option description: hybrid")
++            return "优先使用设备上的命令；设备上没有对应命令时，回退到应用内 Linux 环境。"
+     }
+ 
+     /// Options the picker may offer on this device.
