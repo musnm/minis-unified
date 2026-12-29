@@ -19,7 +19,7 @@ jobs:
           import base64
           from pathlib import Path
           fragments = sorted(Path('.repair-parts/large-repairs.patch').glob('part-*'))
-          payload = ''.join(p.read_text() for p in fragments)
+          payload = ''.join(p.read_text(encoding='ascii').replace('\\n', '').replace('\\r', '') for p in fragments)
           data = base64.b64decode(payload, validate=True)
           Path('/tmp/large-repairs.patch').write_bytes(data)
           print(f'PASS: decoded {len(data)} patch bytes from {len(fragments)} fragments')
