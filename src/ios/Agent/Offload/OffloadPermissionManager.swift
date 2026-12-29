@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Darwin
 
 // MARK: - Types
 
@@ -1548,6 +1549,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
     @Published private(set) var rootExecutionAvailable = false
     @Published private(set) var jitAvailable = false
     @Published private(set) var jitRegionInstalled = false
+    @Published private(set) var jitDebuggerAttached = false
     @Published private(set) var lastProbe: Date?
 
     private init() { probe() }
@@ -1558,39 +1560,119 @@ final class PermissionDeviceCapabilities: ObservableObject {
         isTrollStore = environment.isTrollStore
         platformApplication = environment.platformApplication
         jailbreakRoot = environment.jailbreakRoot
-        systemFileReadAvailable = environment.isJailbroken && environment.jailbreakRoot != nil
-        systemFileWriteAvailable = systemFileReadAvailable
-        rootExecutionAvailable = false
+
+        guard DeviceEnvironmentInfo.isDetectionComplete else {
+            systemFileReadAvailable = false
+            systemFileWriteAvailable = false
+            rootExecutionAvailable = false
+            jitRegionInstalled = ISHKernel.jitRegionInstalled()
+            jitAvailable = jitRegionInstalled
+            jitDebuggerAttached = ISHKernel.jitDebuggerAttached()
+            lastProbe = Date()
+            return
+        }
+
+        // Rootful jailbreaks may not expose a separate prefix. In that case
+        // the device root itself is the probe target; for rootless/roothide,
+        // use the detected, resolved jailbreak root consistently.
+        let systemRoot = environment.jailbreakRoot ?? "/"
+        systemFileReadAvailable = Self.probeReadableRoot(systemRoot,
+                                                         enabled: environment.supportsDeviceShell)
+        let mountPath = environment.jailbreakRoot == nil ? "/" : environment.jailbreakRoot!
+        let hostPermission = ModKitRuntime.host.permission(for: mountPath)
+        systemFileWriteAvailable = Self.probeWritableRoot(mountPath,
+                                                          enabled: environment.supportsDeviceShell,
+                                                          permission: hostPermission)
+        // This is the actual identity of the running process. It avoids
+        // claiming root merely because a jailbreak marker was found.
+        rootExecutionAvailable = environment.supportsDeviceShell && geteuid() == 0
         jitRegionInstalled = ISHKernel.jitRegionInstalled()
-        // ProJITCanExecute is run asynchronously by the view because it performs
-        // a real executable-memory allocation and call self-test.
         jitAvailable = jitRegionInstalled
+        jitDebuggerAttached = ISHKernel.jitDebuggerAttached()
         lastProbe = Date()
     }
 
-    func updateJITProbe(canExecute: Bool, installed: Bool) {
+    func updateJITProbe(canExecute: Bool, installed: Bool, debugger: Bool) {
         jitAvailable = canExecute || installed
         jitRegionInstalled = installed
+        jitDebuggerAttached = debugger
         lastProbe = Date()
     }
 
     var jitEnabled: Bool { jitRegionInstalled }
 
+    var environmentStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        return DeviceEnvironmentInfo.current.shortLabel
+    }
+
+    var jailbreakKindStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        let kinds = DeviceEnvironmentInfo.current.kinds
+        return kinds.isEmpty ? "无" : kinds.map(\.displayName).joined(separator: "、")
+    }
+
+    var trollStoreStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        return isTrollStore ? "已检测到" : "未检测到"
+    }
+
+    var platformApplicationStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        switch platformApplication {
+        case true?: return "已检测到"
+        case false?: return "未检测到"
+        case nil: return "未查询"
+        }
+    }
+
     var systemFileReadStatus: String {
-        if ModKitRuntime.host.permission(for: "/") != nil { return "已授权，实际读取待验证" }
-        return DeviceEnvironmentInfo.isDetectionComplete ? "未授权，实际读取待验证" : "检测中…"
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
+        if systemFileReadAvailable { return "可用" }
+        if ModKitRuntime.host.permission(for: jailbreakRoot ?? "/") != nil { return "已授权但读取失败" }
+        return "未授权"
     }
 
     var systemFileWriteStatus: String {
-        switch ModKitRuntime.host.permission(for: "/") {
-        case .readWrite: return "已授权，实际写入待验证"
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
+        guard systemFileReadAvailable else { return "不可用（读取失败）" }
+        switch ModKitRuntime.host.permission(for: jailbreakRoot ?? "/") {
+        case .readWrite where systemFileWriteAvailable: return "可用"
+        case .readWrite: return "已授权但写入失败"
         case .readOnly: return "只读授权"
-        default: return DeviceEnvironmentInfo.isDetectionComplete ? "未授权，实际写入待验证" : "检测中…"
+        default: return "未授权"
         }
     }
 
     var rootExecutionStatus: String {
-        guard isJailbroken || isTrollStore else { return "不可用" }
-        return rootExecutionAvailable ? "已验证" : "可用性待终端验证"
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
+        return rootExecutionAvailable ? "已验证" : "当前进程不是 root"
+    }
+
+    private static func probeReadableRoot(_ root: String?, enabled: Bool) -> Bool {
+        guard enabled, let root, !root.isEmpty else { return false }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory),
+              isDirectory.boolValue else { return false }
+        return (try? FileManager.default.contentsOfDirectory(atPath: root)) != nil
+    }
+
+    private static func probeWritableRoot(_ root: String?, enabled: Bool,
+                                          permission: MMKHostMountPermission?) -> Bool {
+        guard enabled, permission == .readWrite, let root, !root.isEmpty else { return false }
+        let base = root == "/" ? "/tmp" : root + "/tmp"
+        let path = base + "/.minis-capability-\(UUID().uuidString)"
+        do {
+            try Data([0x4D, 0x49, 0x4E, 0x49, 0x53]).write(to: URL(fileURLWithPath: path), options: .atomic)
+            let ok = (try? Data(contentsOf: URL(fileURLWithPath: path))) != nil
+            try? FileManager.default.removeItem(atPath: path)
+            return ok
+        } catch {
+            try? FileManager.default.removeItem(atPath: path)
+            return false
+        }
     }
 }

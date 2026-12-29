@@ -182,11 +182,11 @@ struct SettingsSheet: View {
                         Label {
                             Text("思维")
                         } icon: {
-                            Image(systemName: "sparkles")
+                            Image(systemName: "lightbulb.fill")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.white)
                                 .frame(width: 21, height: 21)
-                                .background(.pink, in: Circle())
+                                .background(.orange, in: Circle())
                         }
                     }
                     .accessibilityIdentifier("settings.row.persona")

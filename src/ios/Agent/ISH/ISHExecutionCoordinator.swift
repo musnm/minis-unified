@@ -373,7 +373,13 @@ actor ISHExecutionCoordinator {
         // terminator and fails deterministically with
         // `unexpected end of file (expecting ")")`. A newline puts the closing
         // `)` on its own line; it is a no-op for every other command.
-        let scriptContent = "cd /root\n({ exec 0</dev/null; } 2>/dev/null || true; \(command)\n)\n"
+        // `/root` is present in the Alpine guest but absent on rootless iOS.
+        // This script is also reused by the device/hybrid shell route, so a
+        // failed Linux-style cwd must never prevent the requested command from
+        // reaching the shell. Keep /root as the first choice for iSH, then use
+        // the real iOS home and finally /; all failures are intentionally
+        // ignored.
+        let scriptContent = "if [ ! -e /root ] && [ -d /var/root ]; then ln -s /var/root /root 2>/dev/null || true; fi\ncd /root 2>/dev/null || cd /var/root 2>/dev/null || cd / 2>/dev/null || true\n({ exec 0</dev/null; } 2>/dev/null || true; \(command)\n)\n"
         let stdinData = scriptContent.data(using: .utf8)
 
         return try await withCheckedThrowingContinuation { continuation in

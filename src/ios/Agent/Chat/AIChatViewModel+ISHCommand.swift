@@ -496,10 +496,8 @@ struct DeviceEnvironmentInfo {
         guard !kinds.isEmpty else {
             return AppLocalized("未检测到越狱或 TrollStore 标记，设备终端入口暂不可用。应用内 Linux、共享目录及已授权的外部目录仍可使用；此检测不代表宿主文件的实际读写权限。", comment: "Runtime environment footer: App Store build")
         }
-        let evidenceText = evidence.isEmpty
-            ? AppLocalized("no supporting markers", comment: "Runtime environment footer: empty evidence list")
-            : evidence.joined(separator: ", ")
-        return AppLocalized("Detected: \(shortLabel). Markers: \(evidenceText).", comment: "Runtime environment footer: detected markers")
+        let evidenceText = evidence.isEmpty ? "无" : evidence.joined(separator: "、")
+        return "已检测到：\(shortLabel)。证据：\(evidenceText)。平台签名：\(platformApplication == true ? "是" : platformApplication == false ? "否" : "未查询")。根路径：\(jailbreakRoot ?? "无")。"
     }
 
     // MARK: Detection
@@ -826,20 +824,20 @@ enum DeviceShellExecutor {
         return "/bin/sh"
     }
 
-    /// Where the child starts. An app's default cwd is "/", which is read-only
-    /// on iOS — a plain `mkdir out` would fail with EROFS. Prefer the real home
-    /// (a platform binary can write it), else the app container, else tmp.
+    /// Where the child starts. Rootless iOS has /var/root, while /root is a
+    /// Linux convention and is absent on the real device. Choose an existing
+    /// directory without requiring it to be writable: commands such as `apt`
+    /// write to their own jbroot paths, not necessarily to the cwd.
     static var workingDirectory: String {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
-        let candidates = ["/var/mobile", NSHomeDirectory(), NSTemporaryDirectory()]
+        let candidates = ["/var/root", "/var/mobile", NSHomeDirectory(), NSTemporaryDirectory(), "/"]
         for candidate in candidates {
             guard fm.fileExists(atPath: candidate, isDirectory: &isDirectory),
-                  isDirectory.boolValue,
-                  fm.isWritableFile(atPath: candidate) else { continue }
+                  isDirectory.boolValue else { continue }
             return candidate
         }
-        return NSHomeDirectory()
+        return "/"
     }
 
     // MARK: Environment
@@ -850,7 +848,7 @@ enum DeviceShellExecutor {
     static func deviceEnvironment() -> [String] {
         var env = [
             "PATH=\(pathValue)",
-            "HOME=/var/mobile",
+            "HOME=\(workingDirectory)",
             "TMPDIR=/tmp",
             "LANG=en_US.UTF-8",
             "LC_ALL=en_US.UTF-8",
@@ -904,7 +902,10 @@ enum DeviceShellExecutor {
         // read-only on iOS, so a relative `mkdir out` would fail with EROFS.
         // Expressed in the script instead of via
         // posix_spawn_file_actions_addchdir_np so no extra SDK surface is used.
-        let script = "cd " + shellQuote(workingDirectory) + " 2>/dev/null || true; " + command
+        let script = "if [ ! -e /root ] && [ -d /var/root ]; then ln -s /var/root /root 2>/dev/null || true; fi; "
+            + "cd " + shellQuote(workingDirectory)
+            + " 2>/dev/null || cd /var/root 2>/dev/null || cd / 2>/dev/null || true; "
+            + command
         // Explicit element type on the literal: with the result annotated as
         // [UnsafeMutablePointer<CChar>?], the type checker pushes that element
         // type back into the literal and then rejects the Strings. (It compiled

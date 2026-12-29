@@ -41,9 +41,9 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
         case .app:
             return AppLocalized("命令在应用内的 Linux 环境运行，可访问 Alpine 文件系统、共享目录和已授权的挂载目录；宿主目录仍受当前应用权限限制。", comment: "Runtime environment option description: app")
         case .device:
-            return AppLocalized("Commands run on the device itself (jailbreak paths included). Files under /var/minis stay mapped to the app.", comment: "Runtime environment option description: device")
+            return "命令直接在 iOS 设备上运行，可访问越狱路径；/var/minis 下的文件仍映射到应用环境。"
         case .hybrid:
-            return AppLocalized("Device binaries are used when they exist, otherwise the command falls back to the app's Linux environment.", comment: "Runtime environment option description: hybrid")
+            return "优先使用设备上的命令；设备上没有对应命令时，回退到应用内 Linux 环境。"
         }
     }
 
@@ -123,21 +123,21 @@ struct ToolsSettingsView: View {
                         .foregroundStyle(jitStatusColor)
                 }
                 HStack {
-                    Text(AppLocalized("Debugger"))
+                    Text("调试器")
                     Spacer()
-                    Text(jitDebugger == nil ? "—" : (jitDebugger! ? AppLocalized("Attached") : AppLocalized("Not Attached")))
+                    Text(jitDebugger == nil ? "检测中…" : (jitDebugger! ? "已附加" : "未附加"))
                         .foregroundColor(jitDebugger == true ? .green : .secondary)
                 }
                 HStack {
                     Text("可执行内存")
                     Spacer()
-                    Text(directJITAvailable == nil ? "—" : (directJITAvailable == true ? "可用" : "不可用"))
+                    Text(directJITAvailable == nil ? "检测中…" : (directJITAvailable == true ? "可用" : "不可用"))
                         .foregroundColor(directJITAvailable == true ? .green : .secondary)
                 }
                 Button {
                     showJITSetup = true
                 } label: {
-                    Label(LKey("Check JIT Setup…"), systemImage: "arrow.clockwise.circle")
+                    Label("检查 JIT 设置…", systemImage: "arrow.clockwise.circle")
                 }
             } header: {
                 Text(AppLocalized("Linux Acceleration"))
@@ -157,7 +157,7 @@ struct ToolsSettingsView: View {
                             Text(option.displayName).tag(option.rawValue)
                         }
                     } label: {
-                        Text(LKey(AppLocalized("Runtime Environment", comment: "Settings picker: where shell commands run")))
+                        Text("运行环境")
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
@@ -169,7 +169,7 @@ struct ToolsSettingsView: View {
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AgentRunEnvironment.app.displayName)
-                            Text(DeviceEnvironmentInfo.isDetectionComplete ? "未检测到越狱或 TrollStore 标记；文件访问以实际授权为准。" : "正在检测运行环境…")
+                            Text(DeviceEnvironmentInfo.isDetectionComplete ? "未检测到越狱或 TrollStore 标记" : "正在检测运行环境…")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -180,8 +180,27 @@ struct ToolsSettingsView: View {
                 } label: {
                     Label("终端设置", systemImage: "terminal")
                 }
+                if DeviceEnvironmentInfo.isDetectionComplete {
+                    HStack {
+                        Text("检测到的环境")
+                        Spacer()
+                        Text(DeviceEnvironmentInfo.current.shortLabel)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let root = DeviceEnvironmentInfo.current.jailbreakRoot {
+                        HStack {
+                            Text("越狱根路径")
+                            Spacer()
+                            Text(root)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                }
             } header: {
-                Text(LKey(AppLocalized("Runtime Environment", comment: "Settings section header: where shell commands run")))
+                Text("运行环境")
             } footer: {
                 Text(environmentFooter)
             }
@@ -209,15 +228,15 @@ struct ToolsSettingsView: View {
                             .foregroundColor(.primary)
                             .frame(width: 22)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(AppLocalized("Model Optimization"))
-                            Text(AppLocalized("Global default + per-model override"))
+                            Text("模型优化")
+                            Text("全局默认 + 按模型覆盖")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
                     }
                 }
             } footer: {
-                Text(AppLocalized("DeepSeek and Claude models can each be switched between Optimization Logic and the App Default request path."))
+                Text("DeepSeek 和 Claude 可以分别选择优化逻辑或应用默认请求路径。")
             }
 
             Section {
@@ -228,9 +247,9 @@ struct ToolsSettingsView: View {
                     Label("上下文窗口", systemImage: "text.alignleft")
                 }
             } header: {
-                Text("Context")
+                Text("上下文")
             } footer: {
-                Text(AppLocalized("When a chat nears its model's context limit, older messages are compacted into a summary and sent without asking. The context window row adds an optional model or session cap; it does not replace Pro's Auto-Compact setting."))
+                Text("接近模型上下文上限时，较早的消息会自动整理为摘要。上下文窗口可设置模型或会话上限；Pro 的自动压缩开关仍由此页控制。")
             }
             userAskSections
             // [T-sub-agents-v1] No Agents section here, and deliberately not
@@ -341,7 +360,7 @@ struct ToolsSettingsView: View {
     private var accelFooter: String {
         switch accelMode {
         case LinuxAcceleration.automatic, LinuxAcceleration.jit:
-            return AppLocalized("Minis tries the ARM64 translator automatically at launch when the signature grants executable memory. The status above reports the real installed region; when iOS denies the request, the shell continues with the gadget dispatcher and no setting is required.")
+            return "启动时会在签名允许执行内存的情况下自动尝试 ARM64 翻译器。上方状态显示实际安装结果；系统拒绝时会继续使用 gadget 分发器。"
         case LinuxAcceleration.optimized:
             // [T-opt-decouple] This footer used to advertise the request-side
             // optimisation set (byte-stable prefix, 1h tools TTL, batched image
@@ -349,9 +368,9 @@ struct ToolsSettingsView: View {
             // Optimization and no longer follow this mode — saying otherwise
             // is what made "pick JIT → optimisations silently off" look
             // intentional.
-            return AppLocalized("Default Linux engine settings: gadget dispatcher, no executable memory used, live command progress with \r bars and a heartbeat. This switch covers the Linux engine only — the request-level optimisations (byte-stable prompt prefix, tools cache TTL, batched image eviction) have their own switch under Model Optimization.")
+            return "Linux 默认使用 gadget 分发器，不申请可执行内存，并保留实时命令进度。请求级优化在模型优化页面单独设置。"
         default:
-            return AppLocalized("Stock upstream engine behaviour: no JIT, no executable memory. This switch covers the Linux engine only; the request-level optimisations are configured separately under Model Optimization.")
+            return "源码默认行为：不启用 JIT，也不申请可执行内存。请求级优化在模型优化页面单独设置。"
         }
     }
 
@@ -368,7 +387,7 @@ struct ToolsSettingsView: View {
                 // trailing edge and the row separator follows the label in.
                 Picker(selection: $userAskTimeout) {
                     ForEach(UserAskSettings.timeoutChoices, id: \.self) { m in
-                        Text(m == 0 ? AppLocalized("Indefinitely") : AppLocalized("\(m) min")).tag(m)
+                        Text(m == 0 ? AppLocalized("Indefinitely") : "\(m) 分钟").tag(m)
                     }
                 } label: {
                     Text(AppLocalized("Wait for an answer")).padding(.leading, Self.subRowIndent)
@@ -719,20 +738,20 @@ struct JITSetupSheet: View {
             List {
                 Section {
                     HStack {
-                        Text(AppLocalized("System Version"))
+                        Text("系统版本")
                         Spacer()
                         Text("iOS \(osVersionText)")
                             .foregroundColor(.secondary)
 
                     }
                     HStack {
-                        Text(AppLocalized("Debugger"))
+                        Text("调试器")
                         Spacer()
-                        Text(attached == true ? AppLocalized("Attached") : AppLocalized("Not Attached"))
+                        Text(attached == true ? "已附加" : "未附加")
                             .foregroundColor(attached == true ? Color.green : Color.secondary)
                     }
                 } header: {
-                    Text(AppLocalized("Current Device"))
+                    Text("当前设备")
                 } footer: {
                     if requiresDebugger {
                         Text(AppLocalized("iOS 26 and later only grant executable memory to an attached debugger (StikDebug) or to a platform binary installed by TrollStore or a jailbreak. On this device, choosing JIT therefore requires the StikDebug attach below."))
@@ -773,7 +792,7 @@ struct JITSetupSheet: View {
                     step(3, AppLocalized("Connect LocalDevVPN if StikDebug asks for it."))
                     step(4, AppLocalized("Tap “Attach with StikDebug” below. The app will switch away and come back."))
                 } header: {
-                    Text(AppLocalized("Manual JIT setup"))
+                    Text("手动设置 JIT")
                 } footer: {
                     Text(AppLocalized("iOS grants executable memory only to a debugger attached to this process. There is no switch that can bypass that; StikDebug (or a TrollStore install) is the step that does it."))
                 }
@@ -790,7 +809,7 @@ struct JITSetupSheet: View {
                             message = AppLocalized("StikDebug is not installed. The download page just opened — install it, then come back and tap “Check Again”.")
                         }
                     } label: {
-                        Label(LKey("Attach with StikDebug"), systemImage: "ant")
+                        Label("使用 StikDebug 附加", systemImage: "ant")
                     }
                     Button {
                         if JITBootstrap.requestTrollStoreAttach() {
@@ -799,7 +818,7 @@ struct JITSetupSheet: View {
                             message = AppLocalized("TrollStore is not installed.")
                         }
                     } label: {
-                        Label(LKey("Enable with TrollStore (alternative)"), systemImage: "sparkles")
+                        Label("使用 TrollStore 启用（替代方案）", systemImage: "sparkles")
                     }
                     Button {
                         attached = JITBootstrap.debuggerAttached
@@ -807,7 +826,7 @@ struct JITSetupSheet: View {
                             ? AppLocalized("Debugger attached — JIT will install on the next boot.")
                             : AppLocalized("No debugger is attached yet.")
                     } label: {
-                        Label(LKey("Check Again"), systemImage: "arrow.clockwise")
+                        Label("重新检查", systemImage: "arrow.clockwise")
                     }
                 } footer: {
                     if let message { Text(message) }
@@ -817,7 +836,7 @@ struct JITSetupSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppLocalized("Done")) { presentationMode.wrappedValue.dismiss() }
+                    Button("完成") { presentationMode.wrappedValue.dismiss() }
                 }
             }
             .onAppear { attached = JITBootstrap.debuggerAttached }
@@ -858,7 +877,7 @@ struct ModelOptimizationModePicker: View {
         let resolved = ModelOptimizationSettings.globalMode == ModelOptimizationSettings.optimized
             ? AppLocalized("Optimization Logic")
             : AppLocalized("App Default")
-        return AppLocalized("Inherit (\(resolved))")
+        return "继承（\(resolved)）"
     }
 
     private var label: String {
@@ -916,15 +935,15 @@ struct ModelOptimizationSettingsView: View {
                     Text(AppLocalized("Optimization Logic")).tag(ModelOptimizationSettings.optimized)
                     Text(AppLocalized("App Default")).tag(ModelOptimizationSettings.compat)
                 } label: {
-                    Text(AppLocalized("App Default Mode"))
+                    Text("全局默认模式")
                 }
                 .onChange(of: globalMode) { newValue in
                     ModelOptimizationSettings.setGlobalMode(newValue)
                 }
             } header: {
-                Text(AppLocalized("Global"))
+                Text("全局")
             } footer: {
-                Text(AppLocalized("Applies to every model unless a model below sets its own mode. Sessions keep the mode they were created with, so changing this does not affect conversations that are already running."))
+                Text("此设置适用于所有模型，除非下方为某个模型单独指定。会话会保留创建时的模式，修改默认值不会影响正在运行的对话。")
             }
 
             Section {
@@ -945,7 +964,7 @@ struct ModelOptimizationSettingsView: View {
                     }
                 }
             } footer: {
-                Text(AppLocalized("Optimization Logic keeps the prompt prefix byte-stable and extends the tools cache TTL to 1 hour. App Default sends the request the way the app has always sent it — note that stable key ordering (.sortedKeys) still applies under App Default, because it is an unconditional correctness/determinism pass in the JSON encoder, not part of the optimisation set: an A/B comparison therefore measures the optimisation logic itself, not key ordering. A per-model choice wins over the global mode above."))
+                Text("优化逻辑会保持提示词前缀稳定，并将工具缓存时间延长到 1 小时。应用默认沿用原请求路径；JSON 键仍会排序以保证结果稳定。单模型设置优先于上方全局模式。")
             }
         }
         .navigationTitle(LKey("Model Optimization"))

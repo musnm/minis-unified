@@ -8,7 +8,16 @@ extension ModKitRuntime {
             }
         },displayPath:{"/var/minis/shared/ModKitDelivery/"+$0.lastPathComponent})
     }
-    static func probeAnalysisTools() async throws -> String {
+    /// The settings page calls this from a MainActor task. Keep every blocking
+    /// rootfs operation off that actor so opening the page and pressing Detect
+    /// cannot freeze SwiftUI while iSH boots or installs its rootfs.
+    nonisolated static func probeAnalysisTools() async throws -> String {
+        try await Task.detached(priority: .utility) {
+            try await Self.performAnalysisToolsProbe()
+        }.value
+    }
+
+    private nonisolated static func performAnalysisToolsProbe() async throws -> String {
         if !ISHKernel.shared.isBooted {
             try RootfsManager.shared.installIfNeeded()
             let status=ISHKernel.shared.boot(withRootPath:RootfsManager.shared.rootfsPath.path)

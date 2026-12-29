@@ -9,10 +9,22 @@ extension ModKitRuntime {
     }
     static func nativeWorkingDirectory()->String {
         let path=terminal.workingDirectory
-        // Settings default /root belongs to iSH; map that location to the
-        // actual rootfs data directory when executing as the app identity.
-        if path=="/root" { return RootfsManager.shared.dataPath.appendingPathComponent("root",isDirectory:true).path }
+        // /root is an iSH convention. A native rootless iOS shell uses
+        // /var/root instead, and restored settings can point at a directory
+        // that no longer exists. Resolve both cases before spawning.
+        if path=="/root" || !FileManager.default.fileExists(atPath:path) {
+            return DeviceShellExecutor.workingDirectory
+        }
         return path
+    }
+
+    static func shellWorkingDirectory()->String {
+        switch AgentRunEnvironment.current {
+        case .app:
+            return terminal.workingDirectory
+        case .device, .hybrid:
+            return DeviceShellExecutor.workingDirectory
+        }
     }
 }
 extension AIChatViewModel {
@@ -39,7 +51,8 @@ extension AIChatViewModel {
         if !ModKitRuntime.host.mounted.isEmpty {
             try await modKitPrepareHostGuest()
         }
-        let script="cd "+ModKitRuntime.quoteShell(settings.workingDirectory)+" || exit 125\n"+command
+        let workingDirectory=ModKitRuntime.shellWorkingDirectory()
+        let script="cd "+ModKitRuntime.quoteShell(workingDirectory)+" 2>/dev/null || cd /var/root 2>/dev/null || cd / 2>/dev/null || true\n"+command
         let result=try await executeCommand(script,timeout:timeout,lineCallback:lineCallback,partialCallback:partialCallback)
         return CommandResult(output:ModKitRuntime.limitTerminalLines(result.output),exitCode:result.exitCode)
     }

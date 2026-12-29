@@ -16,14 +16,38 @@ extern char **environ;
         int op[2]={-1,-1}, ep[2]={-1,-1}; pid_t pid=-1; int rc=0, status=0;
         BOOL expired=NO; NSString *failure=nil;
         NSString *shell=nil;
-        for (NSString *path in @[@"/var/jb/bin/sh",@"/bin/sh",@"/usr/bin/sh"]) {
+        NSMutableArray<NSString *> *shellCandidates=[NSMutableArray array];
+        NSMutableArray<NSString *> *jailbreakRoots=[NSMutableArray array];
+        NSString *configuredRoot=[[NSUserDefaults standardUserDefaults] stringForKey:@"reverse.hostAccess.jbroot"];
+        NSString *environmentRoot=NSProcessInfo.processInfo.environment[@"MINIS_JBROOT"];
+        if (configuredRoot.length>0) [jailbreakRoots addObject:configuredRoot];
+        if (environmentRoot.length>0 && ![jailbreakRoots containsObject:environmentRoot]) [jailbreakRoots addObject:environmentRoot];
+        for (NSString *parent in @[@"/var/containers/Bundle/Application",@"/var/mobile/Containers/Bundle/Application",@"/var/mobile/Containers/Data/Application"]) {
+            NSArray<NSString *> *items=[[NSFileManager defaultManager] contentsOfDirectoryAtPath:parent error:nil];
+            for (NSString *item in items) {
+                if ([item hasPrefix:@".jbroot-"]) {
+                    NSString *root=[parent stringByAppendingPathComponent:item];
+                    if (![jailbreakRoots containsObject:root]) [jailbreakRoots addObject:root];
+                }
+            }
+        }
+        for (NSString *root in jailbreakRoots) {
+            [shellCandidates addObject:[root stringByAppendingPathComponent:@"usr/bin/sh"]];
+            [shellCandidates addObject:[root stringByAppendingPathComponent:@"bin/sh"]];
+        }
+        [shellCandidates addObjectsFromArray:@[@"/var/jb/usr/bin/sh",@"/var/jb/bin/sh",@"/bin/sh",@"/usr/bin/sh"]];
+        for (NSString *path in shellCandidates) {
             if (access(path.fileSystemRepresentation,X_OK)==0) { shell=path; break; }
         }
         if (!shell) { failure=@"原生 shell 不存在或不可执行"; rc=ENOENT; }
         if (!failure && (pipe(op)!=0 || pipe(ep)!=0)) { rc=errno; failure=@"无法建立输出管道"; }
         if (!failure) {
             NSString *quoted=[@"'" stringByAppendingString:[[directory stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"] stringByAppendingString:@"'"]];
-            NSString *script=[NSString stringWithFormat:@"cd %@ || exit 125\n%@%@",quoted,root?@"[ \"$(id -u)\" = 0 ] || { echo 'MODKIT_ROOT_IDENTITY_UNAVAILABLE' >&2; exit 252; }\n":@"",command];
+            // A rootless jailbreak normally has /var/root but not /root. The
+            // configured directory may also be stale after restoring settings.
+            // Try the requested directory, then real iOS homes, and keep the
+            // command running even when all of them are unavailable.
+            NSString *script=[NSString stringWithFormat:@"if [ ! -e /root ] && [ -d /var/root ]; then ln -s /var/root /root 2>/dev/null || true; fi\nif [ -d /var/root ]; then HOME=/var/root; export HOME; fi\ncd %@ 2>/dev/null || cd /var/root 2>/dev/null || cd / 2>/dev/null || true\n%@%@",quoted,root?@"[ \"$(id -u)\" = 0 ] || { echo 'MODKIT_ROOT_IDENTITY_UNAVAILABLE' >&2; exit 252; }\n":@"",command];
             posix_spawn_file_actions_t actions; posix_spawnattr_t attr;
             posix_spawn_file_actions_init(&actions); posix_spawnattr_init(&attr);
             posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP); posix_spawnattr_setpgroup(&attr,0);
