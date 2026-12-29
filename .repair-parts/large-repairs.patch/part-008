@@ -1,0 +1,31 @@
+@@ -209,15 +228,15 @@ struct ToolsSettingsView: View {
+                             .foregroundColor(.primary)
+                             .frame(width: 22)
+                         VStack(alignment: .leading, spacing: 2) {
+-                            Text(AppLocalized("Model Optimization"))
+-                            Text(AppLocalized("Global default + per-model override"))
++                            Text("模型优化")
++                            Text("全局默认 + 按模型覆盖")
+                                 .font(.caption)
+                                 .foregroundColor(.secondary)
+                         }
+                     }
+                 }
+             } footer: {
+-                Text(AppLocalized("DeepSeek and Claude models can each be switched between Optimization Logic and the App Default request path."))
++                Text("DeepSeek 和 Claude 可以分别选择优化逻辑或应用默认请求路径。")
+             }
+ 
+             Section {
+@@ -228,9 +247,9 @@ struct ToolsSettingsView: View {
+                     Label("上下文窗口", systemImage: "text.alignleft")
+                 }
+             } header: {
+-                Text("Context")
++                Text("上下文")
+             } footer: {
+-                Text(AppLocalized("When a chat nears its model's context limit, older messages are compacted into a summary and sent without asking. The context window row adds an optional model or session cap; it does not replace Pro's Auto-Compact setting."))
++                Text("接近模型上下文上限时，较早的消息会自动整理为摘要。上下文窗口可设置模型或会话上限；Pro 的自动压缩开关仍由此页控制。")
+             }
+             userAskSections
+             // [T-sub-agents-v1] No Agents section here, and deliberately not
