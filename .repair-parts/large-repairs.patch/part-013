@@ -1,0 +1,16 @@
+@@ -790,7 +809,7 @@ struct JITSetupSheet: View {
+                             message = AppLocalized("StikDebug is not installed. The download page just opened — install it, then come back and tap “Check Again”.")
+                         }
+                     } label: {
+-                        Label(LKey("Attach with StikDebug"), systemImage: "ant")
++                        Label("使用 StikDebug 附加", systemImage: "ant")
+                     }
+                     Button {
+                         if JITBootstrap.requestTrollStoreAttach() {
+@@ -799,7 +818,7 @@ struct JITSetupSheet: View {
+                             message = AppLocalized("TrollStore is not installed.")
+                         }
+                     } label: {
+-                        Label(LKey("Enable with TrollStore (alternative)"), systemImage: "sparkles")
++                        Label("使用 TrollStore 启用（替代方案）", systemImage: "sparkles")
+                     }
