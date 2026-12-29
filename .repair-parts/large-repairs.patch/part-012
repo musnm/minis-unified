@@ -1,0 +1,12 @@
+                     }
+                     HStack {
+-                        Text(AppLocalized("Debugger"))
++                        Text("调试器")
+                         Spacer()
+-                        Text(attached == true ? AppLocalized("Attached") : AppLocalized("Not Attached"))
++                        Text(attached == true ? "已附加" : "未附加")
+                         .foregroundColor(attached == true ? Color.green : Color.secondary)
+                     }
+                 } header: {
+-                    Text(AppLocalized("Current Device"))
++                    Text("当前设备")
