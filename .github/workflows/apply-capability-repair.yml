@@ -7,11 +7,6 @@ on:
         required: true
         type: string
         description: Branch to repair
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/apply-capability-repair.yml
 
 permissions:
   contents: write
@@ -23,48 +18,77 @@ jobs:
       - name: Check out target branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.target_branch || 'repair/rootless-shell-runtime-20261230' }}
+          ref: ${{ inputs.target_branch }}
           fetch-depth: 0
 
       - name: Apply synchronized capability probe fix
         shell: bash
         run: |
+          set -euo pipefail
           python3 - <<'PY'
+          import re
           from pathlib import Path
 
           manager = Path("src/ios/Agent/Offload/OffloadPermissionManager.swift").read_text()
-          if "func updateJITProbe(canExecute: Bool, installed: Bool, debugger: Bool)" not in manager:
-              raise SystemExit("expected three-argument JIT capability API is missing")
-          if "jitDebuggerAttached" not in manager:
-              raise SystemExit("debugger capability is missing")
+          if "updateJITProbe" not in manager:
+              raise SystemExit("PermissionDeviceCapabilities has no JIT probe updater")
 
           path = Path("src/ios/Views/Settings/OffloadPermissionSettingsView.swift")
-          text = path.read_text()
-          old_rows = '''            capabilityRow("签名 JIT 权限", device.jitAvailable ? "可用" : "不可用", good: device.jitAvailable)
-            capabilityRow("System File Reads", device.systemFileReadStatus, good: false)
-            capabilityRow("System File Writes", device.systemFileWriteStatus, good: false)'''
-          new_rows = '''            capabilityRow("签名 JIT 权限", device.jitAvailable ? "可用" : "不可用", good: device.jitAvailable)
-            capabilityRow("JIT 调试器", device.jitDebuggerAttached ? "已附加" : "未附加", good: device.jitDebuggerAttached)
-            capabilityRow("System File Reads", device.systemFileReadStatus, good: device.systemFileReadAvailable)
-            capabilityRow("System File Writes", device.systemFileWriteStatus, good: device.systemFileWriteAvailable)'''
-          if text.count(old_rows) != 1:
-              raise SystemExit("expected capability rows not found exactly once")
-          text = text.replace(old_rows, new_rows, 1)
+          lines = path.read_text().splitlines()
+          changes = []
+          out = []
+          saw_signature = False
+          saw_debugger = False
+          saw_reads = False
+          saw_writes = False
+          saw_probe = False
+          in_probe = False
+          for line in lines:
+              if 'capabilityRow("签名 JIT 权限"' in line:
+                  saw_signature = True
+                  out.append(line)
+                  continue
+              if 'capabilityRow("JIT 调试器"' in line:
+                  saw_debugger = True
+              if 'capabilityRow("System File Reads"' in line:
+                  saw_reads = True
+                  line = re.sub(r'good:\s*false\)', 'good: device.systemFileReadAvailable)', line)
+              if 'capabilityRow("System File Writes"' in line:
+                  saw_writes = True
+                  line = re.sub(r'good:\s*false\)', 'good: device.systemFileWriteAvailable)', line)
+              if "device.updateJITProbe(" in line:
+                  saw_probe = True
+                  if "debugger:" not in line:
+                      line = line.replace("installed: installed)", "installed: installed, debugger: debugger)")
+              if "let canExecute = ProJITCanExecute()" in line:
+                  in_probe = True
+              if in_probe and "await MainActor.run" in line and not any("let debugger = ISHKernel.jitDebuggerAttached()" in x for x in out[-3:]):
+                  out.append("            let debugger = ISHKernel.jitDebuggerAttached()")
+                  changes.append("added debugger probe")
+              out.append(line)
+              if in_probe and "device.updateJITProbe(" in line:
+                  in_probe = False
+              if line != lines[len(out)-1] if len(out) <= len(lines) else False:
+                  pass
+          if not saw_signature or not saw_reads or not saw_writes or not saw_probe:
+              raise SystemExit(f"missing expected UI rows or updater: signature={saw_signature}, reads={saw_reads}, writes={saw_writes}, probe={saw_probe}")
 
-          old_probe = '''            let canExecute = ProJITCanExecute()
-            let installed = ISHKernel.jitRegionInstalled()
-            await MainActor.run {
-                device.updateJITProbe(canExecute: canExecute, installed: installed)
-            }'''
-          new_probe = '''            let canExecute = ProJITCanExecute()
-            let installed = ISHKernel.jitRegionInstalled()
-            let debugger = ISHKernel.jitDebuggerAttached()
-            await MainActor.run {
-                device.updateJITProbe(canExecute: canExecute, installed: installed, debugger: debugger)
-            }'''
-          if text.count(old_probe) != 1:
-              raise SystemExit("expected outdated JIT probe call not found exactly once")
-          path.write_text(text.replace(old_probe, new_probe, 1))
+          if not saw_debugger:
+              rebuilt = []
+              for line in out:
+                  rebuilt.append(line)
+                  if 'capabilityRow("签名 JIT 权限"' in line:
+                      rebuilt.append('            capabilityRow("JIT 调试器", device.jitDebuggerAttached ? "已附加" : "未附加", good: device.jitDebuggerAttached)')
+                      changes.append("added debugger capability row")
+              out = rebuilt
+
+          text = "\n".join(out) + "\n"
+          if "device.updateJITProbe(canExecute: canExecute, installed: installed)" in text:
+              raise SystemExit("legacy two-argument updateJITProbe call remains")
+          if "good: false)" in text and ("System File Reads" in text or "System File Writes" in text):
+              raise SystemExit("system file rows still hard-code failure")
+          path.write_text(text)
+          print("PASS: synchronized permission probe UI; " + (", ".join(changes) if changes else "existing UI already synchronized"))
           PY
 
       - name: Commit synchronized repair
@@ -77,4 +101,4 @@ jobs:
           git diff --cached --check
           git diff --cached --quiet && { echo "No repair changes produced"; exit 1; }
           git commit -m "Synchronize device capability probes"
-          git push origin HEAD:${{ github.event.inputs.target_branch || 'repair/rootless-shell-runtime-20261230' }}
+          git push origin HEAD:${{ inputs.target_branch }}
