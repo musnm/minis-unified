@@ -15,7 +15,15 @@ jobs:
         run: |
           set -euo pipefail
           git checkout 7ae5e1d9007b9f0e1b0b92e200c3dce0cec4cb6d -- src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/ToolsSettingsView.swift
-          cat .repair-parts/large-repairs.patch/part-* > /tmp/large-repairs.patch
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          fragments = sorted(Path('.repair-parts/large-repairs.patch').glob('part-*'))
+          payload = ''.join(p.read_text() for p in fragments)
+          data = base64.b64decode(payload, validate=True)
+          Path('/tmp/large-repairs.patch').write_bytes(data)
+          print(f'PASS: decoded {len(data)} patch bytes from {len(fragments)} fragments')
+          PY
           git apply --check /tmp/large-repairs.patch
           git apply /tmp/large-repairs.patch
           python3 - <<'PY'
