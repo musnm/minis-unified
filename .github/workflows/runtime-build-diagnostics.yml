@@ -1,0 +1,28 @@
+name: Read failed archive diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Failed archive job
+        required: true
+        default: '162685174307'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read compiler errors and archive tail
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          [[ "$JOB_ID" =~ ^[0-9]+$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > "$RUNNER_TEMP/archive.log"
+          echo '=== Compiler errors ==='
+          grep -E 'error:|fatal error:|ARCHIVE FAILED|Traceback|AssertionError|Undefined symbols|ld: ' "$RUNNER_TEMP/archive.log" | tail -80 || true
+          echo '=== Archive tail ==='
+          tail -45 "$RUNNER_TEMP/archive.log"
