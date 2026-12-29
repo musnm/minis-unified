@@ -1,0 +1,44 @@
+@@ -123,21 +123,21 @@ struct ToolsSettingsView: View {
+                         .foregroundStyle(jitStatusColor)
+                 }
+                 HStack {
+-                    Text(AppLocalized("Debugger"))
++                    Text("调试器")
+                     Spacer()
+-                    Text(jitDebugger == nil ? "—" : (jitDebugger! ? AppLocalized("Attached") : AppLocalized("Not Attached")))
++                    Text(jitDebugger == nil ? "检测中…" : (jitDebugger! ? "已附加" : "未附加"))
+                         .foregroundColor(jitDebugger == true ? .green : .secondary)
+                 }
+                 HStack {
+                     Text("可执行内存")
+                     Spacer()
+-                    Text(directJITAvailable == nil ? "—" : (directJITAvailable == true ? "可用" : "不可用"))
++                    Text(directJITAvailable == nil ? "检测中…" : (directJITAvailable == true ? "可用" : "不可用"))
+                         .foregroundColor(directJITAvailable == true ? .green : .secondary)
+                 }
+                 Button {
+                     showJITSetup = true
+                 } label: {
+-                    Label(LKey("Check JIT Setup…"), systemImage: "arrow.clockwise.circle")
++                    Label("检查 JIT 设置…", systemImage: "arrow.clockwise.circle")
+                 }
+             } header: {
+                 Text(AppLocalized("Linux Acceleration"))
+@@ -157,7 +157,7 @@ struct ToolsSettingsView: View {
+                             Text(option.displayName).tag(option.rawValue)
+                         }
+                     } label: {
+-                        Text(LKey(AppLocalized("Runtime Environment", comment: "Settings picker: where shell commands run")))
++                        Text("运行环境")
+                     }
+                     .pickerStyle(.inline)
+                     .labelsHidden()
+@@ -169,7 +169,7 @@ struct ToolsSettingsView: View {
+                             .frame(width: 22)
+                         VStack(alignment: .leading, spacing: 2) {
+                             Text(AgentRunEnvironment.app.displayName)
+-                            Text(DeviceEnvironmentInfo.isDetectionComplete ? "未检测到越狱或 TrollStore 标记；文件访问以实际授权为准。" : "正在检测运行环境…")
++                            Text(DeviceEnvironmentInfo.isDetectionComplete ? "未检测到越狱或 TrollStore 标记" : "正在检测运行环境…")
+                                 .font(.caption)
+                                 .foregroundColor(.secondary)
+                     }
