@@ -1,0 +1,19 @@
+diff --git a/src/ios/Agent/Offload/OffloadPermissionManager.swift b/src/ios/Agent/Offload/OffloadPermissionManager.swift
+index 3c86620..57df190 100644
+--- a/src/ios/Agent/Offload/OffloadPermissionManager.swift
++++ b/src/ios/Agent/Offload/OffloadPermissionManager.swift
+@@ -1,5 +1,6 @@
+ import Foundation
+ import SwiftUI
++import Darwin
+ 
+ // MARK: - Types
+ 
+@@ -1548,6 +1549,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
+     @Published private(set) var rootExecutionAvailable = false
+     @Published private(set) var jitAvailable = false
+     @Published private(set) var jitRegionInstalled = false
++    @Published private(set) var jitDebuggerAttached = false
+     @Published private(set) var lastProbe: Date?
+ 
+     private init() { probe() }
