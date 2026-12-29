@@ -1,0 +1,17 @@
+diff --git a/src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift b/src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift
+index c477c31..fe5b2ef 100644
+--- a/src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift
++++ b/src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift
+@@ -496,10 +496,8 @@ struct DeviceEnvironmentInfo {
+         guard !kinds.isEmpty else {
+             return AppLocalized("未检测到越狱或 TrollStore 标记，设备终端入口暂不可用。应用内 Linux、共享目录及已授权的外部目录仍可使用；此检测不代表宿主文件的实际读写权限。", comment: "Runtime environment footer: App Store build")
+         }
+-        let evidenceText = evidence.isEmpty
+-            ? AppLocalized("no supporting markers", comment: "Runtime environment footer: empty evidence list")
+-            : evidence.joined(separator: ", ")
+-        return AppLocalized("Detected: \(shortLabel). Markers: \(evidenceText).", comment: "Runtime environment footer: detected markers")
++        let evidenceText = evidence.isEmpty ? "无" : evidence.joined(separator: "、")
++        return "已检测到：\(shortLabel)。证据：\(evidenceText)。平台签名：\(platformApplication == true ? "是" : platformApplication == false ? "否" : "未查询")。根路径：\(jailbreakRoot ?? "无")。"
+     }
+ 
+     // MARK: Detection
