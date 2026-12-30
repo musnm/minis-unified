@@ -87,9 +87,11 @@ extension AIChatViewModel {
                     "content": AgentToolParam(type: .string, description: "The text content to write to the file. For large content prefer several appending calls over one huge one — see the tool description."),
                     "append": AgentToolParam(type: .boolean, description: "If true, append to existing file instead of overwriting (default: false)"),
                     "create_dirs": AgentToolParam(type: .boolean, description: "If true, create parent directories if they don't exist (default: false)"),
+                    // [T-artifacts-explicit] Like Claude: the model decides what is an artifact.
+                    "artifact": AgentToolParam(type: .boolean, description: "Set true only when this file IS the deliverable the user asked for and will open, reuse or keep (the web page, document, report, app or main program) — substantial (roughly 15+ lines) and self-contained. Leave it unset for tests, scratch / debug / helper scripts, build and config files, logs and temporary copies. When unsure, leave it unset. Usually at most one artifact per task; later edits to it keep it an artifact automatically."),
                 ],
                 required: ["tool_title", "path", "content"],
-                propertyOrdering: ["tool_title", "path", "content", "append", "create_dirs"]
+                propertyOrdering: ["tool_title", "path", "content", "append", "create_dirs", "artifact"]
             ),
             AgentToolDefinition(
                 name: "file_edit",
@@ -100,9 +102,11 @@ extension AIChatViewModel {
                     "old_string": AgentToolParam(type: .string, description: "The exact text to find in the file. Must match precisely including whitespace and indentation. Must be unique in the file unless replace_all is true."),
                     "new_string": AgentToolParam(type: .string, description: "The replacement text. Use empty string to delete old_string."),
                     "replace_all": AgentToolParam(type: .boolean, description: "If true, replace ALL occurrences of old_string (default: false)"),
+                    // [T-artifacts-explicit] Like Claude: the model decides what is an artifact.
+                    "artifact": AgentToolParam(type: .boolean, description: "Set true only when this file IS the deliverable the user asked for and will open, reuse or keep (the web page, document, report, app or main program) — substantial (roughly 15+ lines) and self-contained. Leave it unset for tests, scratch / debug / helper scripts, build and config files, logs and temporary copies. When unsure, leave it unset. Usually at most one artifact per task; later edits to it keep it an artifact automatically."),
                 ],
                 required: ["tool_title", "path", "old_string", "new_string"],
-                propertyOrdering: ["tool_title", "path", "old_string", "new_string", "replace_all"]
+                propertyOrdering: ["tool_title", "path", "old_string", "new_string", "replace_all", "artifact"]
             ),
             AgentToolDefinition(
                 name: "browser_use",

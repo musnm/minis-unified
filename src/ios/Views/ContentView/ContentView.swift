@@ -77,6 +77,8 @@ enum ToolSheet: String, Identifiable {
     case browser
     case browserManagement
     case syncMigrationDetail
+    /// [T-artifacts]
+    case artifacts
     var id: String { rawValue }
 }
 
@@ -891,6 +893,8 @@ struct ContentView: View {
             switch sheet {
             case .settings:
                 SettingsSheet(showTerminal: $showTerminal)
+            case .artifacts:
+                ArtifactsGalleryView { activeToolSheet = nil }
             case .rootfsManagement:
                 NavigationStack {
                     RootfsManagementView()

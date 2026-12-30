@@ -370,6 +370,17 @@ extension ContentView {
             }
         }
         .minisVisibilityPriority(.high)
+        // [T-artifacts] Beside Settings: the files the agent made, at a glance.
+        ToolbarItem(placement: .topBarLeading) {
+            if !isSelecting {
+                Button {
+                    DispatchQueue.main.async { activeToolSheet = .artifacts }
+                } label: {
+                    Image(systemName: "square.on.square")
+                }
+                .accessibilityLabel(AppLocalized("Artifacts"))
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             if isSelecting {
                 Button(selectedIds.count == sessions.count ? "Deselect All" : "Select All") {

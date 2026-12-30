@@ -1105,6 +1105,9 @@ extension AIChatViewModel {
         // write off the main thread with a timeout; an iCloud target is
         // written under file coordination. The directory is now created after
         // the read-only and mount checks above, not before them.
+        let backupNote: String? = (try? await FileToolIO.run("Backing up \(path)", url: hostURL) { _ in
+            SystemWriteBackup.backupBeforeWrite(hostURL, tool: "file_write")
+        }) ?? nil
         do {
             try await FileToolIO.run("Writing \(path)", writes: true, url: hostURL) {
                 try FileToolIO.writeData(contentData, to: hostURL, append: appendMode,
@@ -1136,6 +1139,7 @@ extension AIChatViewModel {
         if let minisURL = linuxPathToMinisURL(path), !AgentRunEnvironment.isStrictlyDevice {
             result += "\nminis_url: \(minisURL)"
         }
+        if let backupNote { result += "\n" + backupNote }
         return FileToolResult(output: result, success: true)
     }
 
@@ -1232,6 +1236,9 @@ extension AIChatViewModel {
         // Surge iCloud config blocked in read() for 75s and FrontBoard's
         // watchdog killed the app, twice. The matching code itself moved
         // unchanged into FileToolIO.applyEdit.
+        let editBackupNote: String? = (try? await FileToolIO.run("Backing up \(path)", url: hostURL) { _ in
+            SystemWriteBackup.backupBeforeWrite(hostURL, tool: "file_edit")
+        }) ?? nil
         let outcome: FileToolIO.EditOutcome
         do {
             outcome = try await FileToolIO.run("Editing \(path)", writes: true, url: hostURL) {
@@ -1267,6 +1274,7 @@ extension AIChatViewModel {
         if let editRemapNote {
             result = editRemapNote + "\n" + result
         }
+        if let editBackupNote { result += "\n" + editBackupNote }
         return FileToolResult(output: result, success: true)
     }
 
@@ -1781,5 +1789,174 @@ enum DeviceFilePolicy {
             if path.hasPrefix(prefix) { return true }
         }
         return false
+    }
+}
+
+// MARK: - [T-system-write-backup] Safety net for agent writes to the real device
+//
+// Before file_write / file_edit change a device file outside the app's own
+// storage, the original is copied (with its permissions) into
+// /var/minis/backups/system/<entry-id>/<absolute path> and one line is
+// appended to journal.jsonl. Settings › Tools › System Changes lists the
+// entries and restores any of them; the model sees the same directory from
+// Linux. A file that did not exist yet is journalled too, so "restore" for it
+// means removing the file again. Plain copies, no git: system files carry
+// owners and modes git does not keep, and the net must work before any Linux
+// package is installed.
+
+struct SystemWriteBackupEntry: Codable, Identifiable, Equatable {
+    let id: String
+    let date: Date
+    /// The device path that was about to be written.
+    let path: String
+    /// Copy of the original, nil when the file did not exist before.
+    let backupPath: String?
+    let size: Int64
+    let mode: UInt16
+    let tool: String
+}
+
+enum SystemWriteBackup {
+    /// Files larger than this are written without a copy (and the tool output says so).
+    static let maxBackupBytes: Int64 = 64 << 20
+    /// Oldest entries are pruned beyond this many.
+    static let maxEntries = 500
+
+    private static let lock = NSLock()
+
+    static var root: URL {
+        RootfsManager.shared.dataPath.appendingPathComponent("var/minis/backups/system", isDirectory: true)
+    }
+
+    private static var journalURL: URL { root.appendingPathComponent("journal.jsonl") }
+
+    /// True for a device path the net covers: device / hybrid mode, and not
+    /// the app's own container or the Linux rootfs (those have their own
+    /// lifecycle and would only fill the backup with app data).
+    static func covers(_ url: URL, anyMode: Bool = false) -> Bool {
+        // The file browser's own device-root actions are backed up whatever
+        // the agent's runtime environment is.
+        guard anyMode || AgentRunEnvironment.usesDeviceShell else { return false }
+        let path = url.standardizedFileURL.path
+        let container = (DeviceEnvironmentInfo.resolvedPath(NSHomeDirectory()) ?? NSHomeDirectory())
+        let rootfs = RootfsManager.shared.rootfsPath.standardizedFileURL.path
+        for excluded in [container, NSHomeDirectory(), rootfs] where !excluded.isEmpty {
+            if path == excluded || path.hasPrefix(excluded + "/") { return false }
+        }
+        return true
+    }
+
+    /// Copies the current state of `url` before a write. Returns the line to
+    /// show in the tool output, or nil when the path is not covered.
+    /// Blocking file I/O — call it off the main thread.
+    static func backupBeforeWrite(_ url: URL, tool: String) -> String? {
+        guard covers(url, anyMode: tool == "file_browser") else { return nil }
+        let fm = FileManager.default
+        let path = url.standardizedFileURL.path
+        let id = Self.entryId()
+        var attributes: [FileAttributeKey: Any] = [:]
+        var isDirectory: ObjCBool = false
+        let existed = fm.fileExists(atPath: path, isDirectory: &isDirectory)
+        if existed {
+            guard !isDirectory.boolValue else { return nil }
+            attributes = (try? fm.attributesOfItem(atPath: path)) ?? [:]
+        }
+        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        let mode = (attributes[.posixPermissions] as? NSNumber)?.uint16Value ?? 0o644
+
+        var backupPath: String?
+        if existed {
+            guard size <= maxBackupBytes else {
+                return "[backup] skipped: \(path) is larger than \(maxBackupBytes >> 20) MB, so no copy was kept."
+            }
+            let destination = root.appendingPathComponent(id + path)
+            do {
+                try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(atPath: path, toPath: destination.path)
+                backupPath = destination.path
+            } catch {
+                return "[backup] failed (\(error.localizedDescription)) — \(path) is being changed WITHOUT a saved copy."
+            }
+        }
+
+        let entry = SystemWriteBackupEntry(id: id, date: Date(), path: path, backupPath: backupPath,
+                                           size: size, mode: mode, tool: tool)
+        append(entry)
+        if let backupPath {
+            return "[backup] original saved as /var/minis/backups/system/\(id)\(path) — restore it from Settings › Tools › System Changes."
+        }
+        return "[backup] \(path) is new; Settings › Tools › System Changes can remove it again."
+    }
+
+    // MARK: Journal
+
+    static func entries() -> [SystemWriteBackupEntry] {
+        lock.lock(); defer { lock.unlock() }
+        guard let text = try? String(contentsOf: journalURL, encoding: .utf8) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return text.split(separator: "\n").compactMap {
+            try? decoder.decode(SystemWriteBackupEntry.self, from: Data($0.utf8))
+        }.reversed()
+    }
+
+    private static func append(_ entry: SystemWriteBackupEntry) {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(entry) else { return }
+        var lines = (try? String(contentsOf: journalURL, encoding: .utf8))?
+            .split(separator: "\n").map(String.init) ?? []
+        lines.append(String(decoding: data, as: UTF8.self))
+        if lines.count > maxEntries {
+            let dropped = lines.prefix(lines.count - maxEntries)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            for line in dropped {
+                if let old = try? decoder.decode(SystemWriteBackupEntry.self, from: Data(line.utf8)) {
+                    try? fm.removeItem(at: root.appendingPathComponent(old.id))
+                }
+            }
+            lines.removeFirst(lines.count - maxEntries)
+        }
+        try? (lines.joined(separator: "\n") + "\n").write(to: journalURL, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: Restore
+
+    /// Puts the device file back as it was before `entry`'s write (or removes
+    /// it when it did not exist). Returns an error message, nil on success.
+    static func restore(_ entry: SystemWriteBackupEntry) -> String? {
+        let fm = FileManager.default
+        do {
+            if let backupPath = entry.backupPath {
+                guard fm.fileExists(atPath: backupPath) else {
+                    return AppLocalized("The saved copy is no longer there.")
+                }
+                let temp = entry.path + ".minis-restore"
+                try? fm.removeItem(atPath: temp)
+                try fm.copyItem(atPath: backupPath, toPath: temp)
+                if fm.fileExists(atPath: entry.path) {
+                    _ = try fm.replaceItemAt(URL(fileURLWithPath: entry.path), withItemAt: URL(fileURLWithPath: temp))
+                } else {
+                    try fm.moveItem(atPath: temp, toPath: entry.path)
+                }
+                try? fm.setAttributes([.posixPermissions: NSNumber(value: entry.mode)], ofItemAtPath: entry.path)
+            } else if fm.fileExists(atPath: entry.path) {
+                try fm.removeItem(atPath: entry.path)
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private static func entryId() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter.string(from: Date()) + "-" + UUID().uuidString.prefix(6)
     }
 }

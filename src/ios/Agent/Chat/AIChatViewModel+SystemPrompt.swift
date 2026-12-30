@@ -96,6 +96,8 @@ extension AIChatViewModel {
             + "- file_read: Read file contents (faster than cat).\n"
             + "- file_write: Create new files or overwrite existing files (faster than echo/tee).\n"
             + "- file_edit: Edit existing files with exact string replacement (old_string → new_string). Preferred over file_write for modifications — always file_read first.\n"
+            // [T-artifacts-explicit]
+            + "- Artifacts: the user's Artifacts page lists only files you mark with `artifact: true` in file_write / file_edit. Mark the substantial, self-contained deliverable the user will open or reuse (a page, document, app, main program); never tests, scratch or helper scripts, build/config files or logs. If unsure, do not mark. Usually one artifact per task.\n"
             // [T-tools-master-switch] Settings › Tools off ⇒ neither bullet:
             // the tool is not in the schema, so the prompt must not claim it.
             + (!Self.toolEnabled(.browser) ? "" :

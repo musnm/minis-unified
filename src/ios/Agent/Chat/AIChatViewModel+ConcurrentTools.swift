@@ -901,6 +901,7 @@ extension AIChatViewModel {
                writtenPath.contains("/skills/") && writtenPath.hasSuffix("SKILL.md") {
                 await MainActor.run { SkillStore.shared.reload() }
             }
+            if fileResult.success { await recordArtifact(argsJson: argsJson) }
 
         case "file_edit":
             let fileResult: FileToolResult
@@ -921,6 +922,7 @@ extension AIChatViewModel {
                editedPath.contains("/skills/") && editedPath.hasSuffix("SKILL.md") {
                 await MainActor.run { SkillStore.shared.reload() }
             }
+            if fileResult.success { await recordArtifact(argsJson: argsJson) }
 
         case "browser_use":
             // [T-tools-master-switch] Not in the schema when off; a request
@@ -1638,6 +1640,24 @@ extension AIChatViewModel {
             originalFileName: fileURL.lastPathComponent, subdir: "images",
             linuxPath: linuxPath
         )
+    }
+}
+
+// [T-artifacts] Remember a file the agent wrote or edited for the Artifacts page.
+// Skills and memory are the app's own data, not user artifacts.
+extension AIChatViewModel {
+    func recordArtifact(argsJson: String) async {
+        guard let data = argsJson.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let path = dict["path"] as? String, !path.isEmpty,
+              !path.hasPrefix("/var/minis/skills/"),
+              !path.hasPrefix("/var/minis/memory/") else { return }
+
+        let flag = dict["artifact"]
+        let marked = (flag as? Bool) ?? ((flag as? String).map { $0.lowercased() == "true" } ?? false)
+        let known = ArtifactStore.shared.records.contains { $0.linuxPath == path }
+        guard marked || known, let url = await resolvePathForDirectRead(path) else { return }
+        ArtifactStore.shared.record(linuxPath: path, hostURL: url, sessionId: sessionId)
     }
 }
 

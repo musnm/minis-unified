@@ -1,4 +1,6 @@
 import Foundation
+import Darwin
+import Combine
 
 private let logger = AppLogger(category: "AIChatVM")
 
@@ -391,6 +393,24 @@ extension Notification.Name {
     static let deviceEnvironmentDidUpdate = Notification.Name("minis.deviceEnvironmentDidUpdate")
 }
 
+/// Re-renders settings rows after the asynchronous environment probe completes.
+@MainActor
+final class DeviceEnvironmentObserver: ObservableObject {
+    static let shared = DeviceEnvironmentObserver()
+    @Published private(set) var info: DeviceEnvironmentInfo = DeviceEnvironmentInfo.current
+    private var token: NSObjectProtocol?
+
+    private init() {
+        token = NotificationCenter.default.addObserver(
+            forName: .deviceEnvironmentDidUpdate, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                DeviceEnvironmentObserver.shared.info = DeviceEnvironmentInfo.current
+            }
+        }
+    }
+}
+
 /// What this install is running on. `current` never blocks; `shared` resolves
 /// synchronously for non-UI callers.
 struct DeviceEnvironmentInfo {
@@ -402,6 +422,8 @@ struct DeviceEnvironmentInfo {
     let platformApplication: Bool?
     /// The jailbreak root that was resolved (/var/jb, /.jbroot-*, preboot path).
     let jailbreakRoot: String?
+    /// True when the installed process cannot enumerate protected device folders.
+    var isSandboxed: Bool = true
 
     /// Conservative answer used until the background probe lands. Reporting
     /// "App environment" only hides the device-shell options; it never unlocks
@@ -585,7 +607,8 @@ struct DeviceEnvironmentInfo {
 
         let info = DeviceEnvironmentInfo(kinds: kinds, evidence: evidence,
                                          platformApplication: platformApp,
-                                         jailbreakRoot: jailbreakRoot)
+                                         jailbreakRoot: jailbreakRoot,
+                                         isSandboxed: probeSandboxed())
         if !kinds.isEmpty {
             NSLog("[DeviceShell] environment=\(info.shortLabel) evidence=\(evidence.joined(separator: ","))")
         }
@@ -593,6 +616,17 @@ struct DeviceEnvironmentInfo {
     }
 
     // MARK: Probes
+
+    /// A sandboxed process cannot enumerate either protected device directory.
+    static func probeSandboxed() -> Bool {
+        for directory in ["/private/var/mobile/Library", "/private/var/containers/Bundle/Application"] {
+            if let handle = opendir(directory) {
+                closedir(handle)
+                return false
+            }
+        }
+        return true
+    }
 
     /// lstat-based symlink test: `attributesOfItem` is not guaranteed to keep
     /// the link itself, lstat always does.
@@ -814,6 +848,10 @@ enum DeviceShellExecutor {
         let output: String
         let exitCode: Int
         let timedOut: Bool
+    }
+
+    static var hasShell: Bool {
+        shellCandidates.contains { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     static var shellPath: String {

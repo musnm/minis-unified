@@ -38,6 +38,9 @@ jobs:
           files += [Path('src/ios/Views/Settings')/n for n in ['SettingsSheet.swift','ToolsSettingsView.swift','MountedFoldersSettingsView.swift','SoulSettingsView.swift']]
           files += [Path('src/ios/Views/Settings')/n for n in ['OffloadPermissionSettingsView.swift','AppearanceSettingsView.swift']]
           files += [Path('src/ios/Agent/Offload/OffloadPermissionManager.swift'), Path('src/ios/Agent/Chat/AIChatViewModel+Compaction.swift'), Path('src/ios/Agent/Chat/AIChatViewModel+Offloading.swift')]
+          files.append(Path('src/ios/Views/ContentView/ArtifactsGallery.swift'))
+          files += [Path('src/ios/Views/ContentView/Sheets')/n for n in ['DevicePackagesView.swift','DeviceStatusView.swift','GitWorkspaceView.swift','MarketplaceView.swift']]
+          files.append(Path('src/ios/Views/Rootfs/FileBrowserView.swift'))
           files += [Path('src/ios/iSH/Terminal/ModKit/14_ContextLimitSettingsView.swift'), Path('src/ios/iSH/Terminal/ModKit/15_ContextWindow.swift')]
           files.append(Path('src/ios/Agent/Chat/AIChatViewModel+ISHCommand.swift'))
           for file in files:

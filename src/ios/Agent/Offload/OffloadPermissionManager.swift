@@ -1552,6 +1552,8 @@ final class PermissionDeviceCapabilities: ObservableObject {
     @Published private(set) var jitDebuggerAttached = false
     @Published private(set) var lastProbe: Date?
 
+    private var rootProbeInFlight = false
+
     private init() { probe() }
 
     func probe() {
@@ -1583,13 +1585,44 @@ final class PermissionDeviceCapabilities: ObservableObject {
         systemFileWriteAvailable = Self.probeWritableRoot(mountPath,
                                                           enabled: environment.supportsDeviceShell,
                                                           permission: hostPermission)
-        // This is the actual identity of the running process. It avoids
-        // claiming root merely because a jailbreak marker was found.
-        rootExecutionAvailable = environment.supportsDeviceShell && geteuid() == 0
+        // An App process UID does not prove that the device shell can run as
+        // root. Ask the same native Root persona executor used by terminal
+        // commands, and require both uid and gid 0 from the child shell.
+        rootExecutionAvailable = false
+        probeRootExecution()
         jitRegionInstalled = ISHKernel.jitRegionInstalled()
         jitAvailable = jitRegionInstalled
         jitDebuggerAttached = ISHKernel.jitDebuggerAttached()
         lastProbe = Date()
+    }
+
+    /// Verify Root through the actual native device shell. `ModKitNativeShell`
+    /// applies the Root persona and its script already checks `id -u`; this
+    /// second check also requires `id -g` so the Settings row reflects the
+    /// identity the command runner will really use.
+    private func probeRootExecution() {
+        guard !rootProbeInFlight else { return }
+        rootProbeInFlight = true
+        let directory = ModKitRuntime.nativeWorkingDirectory()
+        ModKitNativeShell.execute(
+            "id -u && id -g",
+            directory: directory,
+            root: true,
+            timeout: 5
+        ) { [weak self] result in
+            let exitCode = (result["exitCode"] as? NSNumber)?.intValue ?? -1
+            let stdout = result["stdout"] as? String ?? ""
+            let ids = stdout
+                .split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == " " || $0 == "\t" })
+                .map(String.init)
+            let verified = exitCode == 0 && ids.count >= 2 && ids[0] == "0" && ids[1] == "0"
+            Task { @MainActor in
+                guard let self else { return }
+                self.rootProbeInFlight = false
+                self.rootExecutionAvailable = verified
+                self.lastProbe = Date()
+            }
+        }
     }
 
     func updateJITProbe(canExecute: Bool, installed: Bool, debugger: Bool) {
@@ -1649,7 +1682,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
     var rootExecutionStatus: String {
         guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
         guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
-        return rootExecutionAvailable ? "已验证" : "当前进程不是 root"
+        return rootExecutionAvailable ? "已验证" : (rootProbeInFlight ? "检测中…" : "Root shell 未验证")
     }
 
     private static func probeReadableRoot(_ root: String?, enabled: Bool) -> Bool {

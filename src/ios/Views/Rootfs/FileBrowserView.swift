@@ -1205,6 +1205,9 @@ class FileBrowserViewModel: ObservableObject {
             return
         }
         do {
+            if action != .deleteLinkOnly {
+                _ = SystemWriteBackup.backupBeforeWrite(logicalURL, tool: "file_browser")
+            }
             let removedURL: URL
             if action == .deleteLinkOnly {
                 // removeItem does not follow the final symlink, so this removes
@@ -1375,6 +1378,8 @@ class FileBrowserViewModel: ObservableObject {
                 return false
             }
             let srcURL = currentPath.resolvingSymlinksInPath().appendingPathComponent(item.name)
+            _ = SystemWriteBackup.backupBeforeWrite(srcURL, tool: "file_browser")
+            _ = SystemWriteBackup.backupBeforeWrite(destURL, tool: "file_browser")
             try MountedFolderCoordinator.move(from: srcURL, to: destURL)
             if let srcLinux = linuxPath(for: srcURL) {
                 RootfsManager.shared.removeFakefsPath(srcLinux)
@@ -1891,6 +1896,17 @@ private struct DirectoryPickerView: View {
 #Preview {
     NavigationStack {
         FileBrowserView()
+    }
+}
+#endif
+
+#if os(iOS)
+extension FileBrowserView {
+    /// Browse the real device root when the installed signature permits it.
+    static func deviceRoot() -> FileBrowserView {
+        FileBrowserView(rootPath: URL(fileURLWithPath: "/"),
+                        initialPath: URL(fileURLWithPath: "/var/mobile"),
+                        rootLabel: AppLocalized("Device"))
     }
 }
 #endif

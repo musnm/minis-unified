@@ -180,6 +180,36 @@ struct ToolsSettingsView: View {
                 } label: {
                     Label("终端设置", systemImage: "terminal")
                 }
+                // Restored from the Pro feature patch: each destination is a
+                // working page backed by the device shell, app files or live
+                // network service rather than a placeholder row.
+                NavigationLink(destination: DeviceShellConsoleView()) {
+                    Label("Device Terminal", systemImage: "terminal")
+                }
+                NavigationLink(destination: DeviceStatusView()) {
+                    Label("Device Status", systemImage: "gauge")
+                }
+                NavigationLink(destination: MarketplaceView()) {
+                    Label("Marketplace", systemImage: "bag")
+                }
+                NavigationLink(destination: GitWorkspaceView(embedsNavigation: false)) {
+                    Label("Git Workspace", systemImage: "arrow.triangle.branch")
+                }
+                if DeviceEnvironmentInfo.current.supportsDeviceShell {
+                    NavigationLink(destination: DevicePackagesView()) {
+                        Label("Packages", systemImage: "shippingbox")
+                    }
+                }
+                if DeviceEnvironmentInfo.current.supportsDeviceShell && !DeviceEnvironmentInfo.current.isSandboxed {
+                    NavigationLink(destination: FileBrowserView.deviceRoot()) {
+                        Label("Device Files", systemImage: "folder")
+                    }
+                }
+                if environmentOptions.count > 1 {
+                    NavigationLink(destination: SystemChangesView()) {
+                        Label("System Changes", systemImage: "clock.arrow.circlepath")
+                    }
+                }
                 if DeviceEnvironmentInfo.isDetectionComplete {
                     HStack {
                         Text("检测到的环境")
@@ -906,6 +936,137 @@ struct ModelOptimizationModePicker: View {
             // is the model the request path should resolve against.
             ModelOptimizationSettings.activeModelID = modelID
         }
+    }
+}
+
+/// Manual native device shell console using the same executor as the agent.
+struct DeviceShellConsoleView: View {
+    @State private var command = ""
+    @State private var transcript = ""
+    @State private var running = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                Text(transcript.isEmpty ? header : transcript)
+                    .font(.system(.footnote, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+            .background(Color(UIColor.secondarySystemBackground))
+            Divider()
+            HStack(spacing: 8) {
+                Text("$").font(.system(.body, design: .monospaced)).foregroundColor(.secondary)
+                TextField("Command", text: $command, onCommit: run)
+                    .font(.system(.body, design: .monospaced))
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+                    .disabled(running)
+                if running { ProgressView() }
+                else { Button(action: run) { Image(systemName: "return") }.disabled(command.trimmingCharacters(in: .whitespaces).isEmpty) }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+        .navigationTitle("Device Terminal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Clear") { transcript = "" } } }
+    }
+
+    private var header: String {
+        guard DeviceEnvironmentInfo.current.supportsDeviceShell else {
+            return "No jailbreak or TrollStore device shell was detected."
+        }
+        let note = DeviceEnvironmentInfo.current.isSandboxed
+            ? "\n\nThis install is still sandboxed; protected device paths may be unavailable."
+            : ""
+        return "Device shell: \(DeviceShellExecutor.shellPath)" + note
+    }
+
+    private func run() {
+        let line = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !running else { return }
+        command = ""
+        running = true
+        transcript += (transcript.isEmpty ? "" : "\n") + "$ " + line + "\n"
+        let root = UserDefaults.standard.string(forKey: "terminal.privilege") == "systemRoot"
+        let directory = DeviceShellExecutor.workingDirectory
+        ModKitNativeShell.execute(line, directory: directory, root: root, timeout: 120) { result in
+            let output = [result["stdout"] as? String ?? "", result["stderr"] as? String ?? "", result["error"] as? String ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: "\n")
+            let code = (result["exitCode"] as? NSNumber)?.intValue ?? -1
+            let clean = AIChatViewModel.sanitizeTerminalOutput(output)
+            transcript += clean
+            if code != 0 { transcript += (clean.hasSuffix("\n") || clean.isEmpty ? "" : "\n") + "[exit \(code)]\n" }
+            running = false
+        }
+    }
+}
+
+/// Lists agent writes to real device paths and restores the saved pre-write copy.
+struct SystemChangesView: View {
+    @State private var entries: [SystemWriteBackupEntry] = []
+    @State private var pendingRestore: SystemWriteBackupEntry?
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            if entries.isEmpty {
+                Text(AppLocalized("No system files have been changed by the agent yet."))
+                    .foregroundColor(.secondary)
+            } else {
+                Section(footer: Text(AppLocalized("Tap a change to put the file back the way it was before it. Copies are kept in /var/minis/backups/system (the latest 500 changes). Changes made by shell commands are not recorded here."))) {
+                    ForEach(entries) { entry in
+                        Button { pendingRestore = entry } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(entry.path).font(.system(.footnote, design: .monospaced)).foregroundColor(.primary).lineLimit(2)
+                                Text(Self.subtitle(for: entry)).font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            if let message { Section { Text(message).font(.footnote) } }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("System Changes")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reload() }
+        .confirmationDialog(AppLocalized("Restore this file?"),
+                            isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
+                            titleVisibility: .visible) {
+            Button(AppLocalized("Cancel"), role: .cancel) { pendingRestore = nil }
+            Button(AppLocalized("Restore"), role: .destructive) {
+                guard let entry = pendingRestore else { return }
+                pendingRestore = nil
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let error = SystemWriteBackup.restore(entry)
+                    DispatchQueue.main.async {
+                        message = error ?? AppLocalized("File restored.")
+                        reload()
+                    }
+                }
+            }
+        } message: { Text(pendingRestore.map { Self.restoreMessage(for: $0) } ?? "") }
+    }
+
+    private func reload() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let loaded = SystemWriteBackup.entries()
+            DispatchQueue.main.async { entries = loaded }
+        }
+    }
+
+    private static func subtitle(for entry: SystemWriteBackupEntry) -> String {
+        let date = DateFormatter.localizedString(from: entry.date, dateStyle: .short, timeStyle: .medium)
+        let kind = entry.backupPath == nil ? AppLocalized("new file") : ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)
+        return "\(date) · \(entry.tool) · \(kind)"
+    }
+
+    private static func restoreMessage(for entry: SystemWriteBackupEntry) -> String {
+        entry.backupPath == nil
+            ? AppLocalized("\(entry.path) did not exist before this change. Restoring removes it.")
+            : AppLocalized("\(entry.path) will be replaced by the copy saved before this change.")
     }
 }
 
