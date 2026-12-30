@@ -22,7 +22,7 @@
 //    description, and installs through `SkillStore.commitGitHubImport`, which
 //    also pulls the sibling files (scripts/, references/, …).
 //
-//  Pushed inside an existing navigation stack; iOS 14 APIs / Compat14 helpers only.
+//  Marketplace UI restored from Pro and adapted to the unified runtime.
 //
 
 import SwiftUI

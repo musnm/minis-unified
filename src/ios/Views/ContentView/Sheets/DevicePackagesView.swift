@@ -156,6 +156,129 @@ enum DevicePackageShell {
         guard !name.isEmpty, name.count <= 200 else { return false }
         return name.range(of: "^[A-Za-z0-9][A-Za-z0-9+._:-]*$", options: .regularExpression) != nil
     }
+
+    /// Parses the tab separated output produced by `dpkg-query -W`.
+    static func isInstalledStatus(_ status: String) -> Bool {
+        let fields = status.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        return fields.last?.lowercased() == "installed"
+    }
+
+    static func parseInstalled(_ output: String) -> [DevicePackage] {
+        var packages: [DevicePackage] = []
+        var seen = Set<String>()
+        for rawLine in output.split(whereSeparator: { $0.isNewline }) {
+            let columns = rawLine.split(separator: "\t", maxSplits: 3,
+                                        omittingEmptySubsequences: false)
+            guard columns.count >= 4 else { continue }
+            let name = String(columns[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let version = String(columns[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let status = String(columns[2]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isValidPackageName(name), isInstalledStatus(status), !seen.contains(name) else {
+                continue
+            }
+            seen.insert(name)
+            let description = String(columns[3]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let summary = description.components(separatedBy: .newlines).first ?? description
+            packages.append(DevicePackage(name: name, version: version,
+                                          status: status, summary: summary))
+        }
+        return packages.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Parses the `name - short description` lines emitted by `apt-cache search`.
+    static func parseSearch(_ output: String, query: String) -> [DeviceRepoPackage] {
+        _ = query
+        var packages: [DeviceRepoPackage] = []
+        var seen = Set<String>()
+        for rawLine in output.split(whereSeparator: { $0.isNewline }) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            let name: String
+            let summary: String
+            if let separator = line.range(of: " - ") {
+                name = String(line[..<separator.lowerBound]).trimmingCharacters(in: .whitespaces)
+                summary = String(line[separator.upperBound...]).trimmingCharacters(in: .whitespaces)
+            } else {
+                let columns = line.split(separator: " ", maxSplits: 1,
+                                         omittingEmptySubsequences: true)
+                guard let first = columns.first else { continue }
+                name = String(first)
+                summary = columns.count > 1 ? String(columns[1]) : ""
+            }
+            guard isValidPackageName(name), !seen.contains(name) else { continue }
+            seen.insert(name)
+            packages.append(DeviceRepoPackage(name: name, summary: summary))
+        }
+        return packages.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Parses apt's `Inst`, `Remv`, and `Purg` simulation lines.
+    static func parseSimulation(_ output: String) -> [DevicePackageChange] {
+        var changes: [DevicePackageChange] = []
+        for rawLine in output.split(whereSeparator: { $0.isNewline }) {
+            let columns = rawLine.split(separator: " ", maxSplits: 2,
+                                        omittingEmptySubsequences: true)
+            guard columns.count >= 2 else { continue }
+            let operation = String(columns[0])
+            let kind: DevicePackageChange.Kind
+            switch operation {
+            case "Inst":
+                kind = columns.count >= 3 && columns[2].contains("[") ? .upgrade : .install
+            case "Remv":
+                kind = .remove
+            case "Purg":
+                kind = .purge
+            default:
+                continue
+            }
+            let name = String(columns[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard isValidPackageName(name) else { continue }
+            let detail = columns.count >= 3 ? String(columns[2]).trimmingCharacters(in: .whitespaces) : ""
+            changes.append(DevicePackageChange(id: changes.count, kind: kind,
+                                               name: name, detail: detail))
+        }
+        return changes
+    }
+
+    /// Keeps actionable apt warnings for the review and final log screens.
+    static func warnings(in output: String) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for rawLine in output.split(whereSeparator: { $0.isNewline }) {
+            let line = String(rawLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowered = line.lowercased()
+            guard !line.isEmpty,
+                  lowered.hasPrefix("w:"),
+                  !seen.contains(line) else { continue }
+            seen.insert(line)
+            result.append(line)
+            if result.count == 100 { break }
+        }
+        return result
+    }
+
+    /// Parses Debian control fields, including continuation lines in Description.
+    static func parseStanza(_ output: String) -> [DevicePackageField] {
+        var fields: [DevicePackageField] = []
+        for rawLine in output.split(whereSeparator: { $0.isNewline }) {
+            let line = String(rawLine)
+            if line.hasPrefix(" ") || line.hasPrefix("\t") {
+                guard let previous = fields.last else { continue }
+                let continuation = line.trimmingCharacters(in: .whitespaces)
+                let value = previous.value + (continuation.isEmpty ? "\n" : "\n" + continuation)
+                fields[fields.count - 1] = DevicePackageField(id: previous.id,
+                                                               key: previous.key,
+                                                               value: value)
+                continue
+            }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<colon]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty else { continue }
+            fields.append(DevicePackageField(id: fields.count, key: key, value: value))
+        }
+        return fields
+    }
 }
 
 // MARK: - Store (availability, installed list, repository search)  // [T-device-packages]
