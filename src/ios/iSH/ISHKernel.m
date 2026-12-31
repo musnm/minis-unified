@@ -1348,6 +1348,29 @@ static uint64_t ish_jit_probe_serviced(void) {
 #endif
 }
 
+// [T-jit-husk-parity] Query CS_DEBUGGED without issuing a BRK. A trap to a
+// debugger that does not service the JIT protocol can permanently stop the app.
+static BOOL ish_cs_status(uint32_t *flags) {
+    typedef int (*csops_fn)(pid_t, unsigned int, void *, size_t);
+    static csops_fn csops_ptr;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ csops_ptr = (csops_fn)dlsym(RTLD_DEFAULT, "csops"); });
+    if (csops_ptr == NULL) return NO;
+    return csops_ptr(getpid(), 0 /* CS_OPS_STATUS */, flags, sizeof(*flags)) == 0;
+}
+
+static BOOL ish_cs_debugged(void) {
+    uint32_t flags = 0;
+    return ish_cs_status(&flags) && (flags & 0x10000000 /* CS_DEBUGGED */) != 0;
+}
+
+static BOOL ish_os_enforces_txm(void) {
+    return [[NSProcessInfo processInfo] operatingSystemVersion].majorVersion >= 26;
+}
+
+static _Atomic(bool) g_jit_trap_servicer_expected;
+static _Atomic(bool) g_jit_region_claimed;
+
 // Install a prepared region into libish. Returns NO (with a reason) when the
 // device offers no route; the caller must treat that as "run gadgets".
 static BOOL ish_ios_install_jit_region(size_t bytes, NSString **reason) {
@@ -1362,12 +1385,22 @@ static BOOL ish_ios_install_jit_region(size_t bytes, NSString **reason) {
     if (bytes < (16u << 20)) bytes = 16u << 20;
     if (bytes > (120u << 20)) bytes = 120u << 20;
 
+    // The direct signature-permitted route needs no debugger trap.
     void *directRX = NULL, *directRW = NULL;
     if (ProJITCreateRegion(bytes, &directRX, &directRW)) {
         ish_jit_install_region(directRX, directRW, bytes);
         atomic_store(&g_jit_region_installed, true);
         NSLog(@"[JIT] installed %zu MiB signature-permitted region rx=%p rw=%p", bytes >> 20, directRX, directRW);
+        atomic_store(&g_jit_region_claimed, true);
         return YES;
+    }
+    if (!ish_cs_debugged()) {
+        if (reason) *reason = @"no debugger attached (CS_DEBUGGED clear)";
+        return NO;
+    }
+    if (!atomic_load(&g_jit_trap_servicer_expected)) {
+        if (reason) *reason = @"a debugger is attached but StikDebug is not installed";
+        return NO;
     }
     if (ish_jit_probe_serviced() == 0) {
         if (reason) *reason = @"no debugger is servicing JIT traps (StikDebug not attached)";
@@ -1425,9 +1458,68 @@ static BOOL ish_ios_install_jit_region(size_t bytes, NSString **reason) {
 
     ish_jit_install_region(rx, (void *)rw, bytes);
     atomic_store(&g_jit_region_installed, true);
+    atomic_store(&g_jit_region_claimed, true);
     ish_brk_jit_detach();
     NSLog(@"[JIT] installed %zu MiB prepared region rx=%p rw=%p", bytes >> 20, rx, (void *)rw);
     return YES;
+#endif
+}
+
+// [T-trollstore-jit] Check the actual mapping protection; on newer iOS a
+// successful mprotect return does not always mean executable pages were granted.
+static BOOL ish_region_is_executable(vm_address_t addr) {
+    vm_address_t address = addr;
+    vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    kern_return_t kr = vm_region_64(mach_task_self(), &address, &size,
+                                    VM_REGION_BASIC_INFO_64,
+                                    (vm_region_info_t)&info, &count, &object);
+    return kr == KERN_SUCCESS && address <= addr &&
+           (info.protection & VM_PROT_EXECUTE) != 0;
+}
+
+static BOOL ish_ios_self_map_selftest(void) {
+#if !defined(__aarch64__)
+    return NO;
+#else
+    if (ish_os_enforces_txm()) return NO;
+    const size_t bytes = 1u << 20;
+    void *rw = mmap(NULL, bytes, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (rw == MAP_FAILED) return NO;
+    vm_address_t rx = 0;
+    vm_prot_t cur = VM_PROT_NONE, max = VM_PROT_NONE;
+    kern_return_t kr = vm_remap(mach_task_self(), &rx, (vm_size_t)bytes, 0,
+                                VM_FLAGS_ANYWHERE, mach_task_self(),
+                                (vm_address_t)rw, FALSE, &cur, &max,
+                                VM_INHERIT_NONE);
+    if (kr != KERN_SUCCESS) {
+        munmap(rw, bytes);
+        return NO;
+    }
+    BOOL ok = NO;
+    if (mprotect((void *)rx, bytes, PROT_READ | PROT_EXEC) == 0 &&
+        ish_region_is_executable(rx)) {
+        uint32_t code[2] = {0x52800540u, 0xD65F03C0u};
+        memcpy(rw, code, sizeof(code));
+        sys_icache_invalidate((void *)rx, sizeof(code));
+        int (*fn)(void) = (int (*)(void))rx;
+        int answer = -1;
+        ish_jit_install_guard();
+        if (sigsetjmp(g_jit_selftest_jmp, 1) == 0) {
+            atomic_store(&g_jit_selftest_active, true);
+            answer = fn();
+            atomic_store(&g_jit_selftest_active, false);
+        } else {
+            atomic_store(&g_jit_selftest_active, false);
+        }
+        ok = answer == 42;
+    }
+    munmap((void *)rx, bytes);
+    munmap(rw, bytes);
+    return ok;
 #endif
 }
 
@@ -1649,11 +1741,7 @@ const int ISHKernelBootDisabledByDiagnostics = -95;   // -EOPNOTSUPP
     // translator falls back to gadgets anyway, but keeping ISH_JIT=0 makes
     // that explicit and skips a pointless mapping attempt.
     NSString *accelMode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
-    // A fresh install is automatic: try the translator when the signature or
-    // debugger permits it, then fall back to gadgets without blocking startup.
-    BOOL jitPref = accelMode.length == 0
-        || [accelMode isEqualToString:@"automatic"]
-        || [accelMode isEqualToString:@"jit"];
+    BOOL jitPref = [accelMode isEqualToString:@"jit"];
     setenv("ISH_JIT", jitPref ? "1" : "0", 1);
     if (jitPref) {
         [ISHKernel installJITRegionIfEnabled];
@@ -4126,11 +4214,30 @@ static const char **xnet_c_strings(NSArray<NSString *> *list, NSMutableArray *ke
 @implementation ISHKernel (JITSubstrate)
 
 + (BOOL)jitDebuggerAttached {
-#if defined(__aarch64__)
-    return ish_jit_probe_serviced() != 0;
-#else
-    return NO;
-#endif
+    return ish_cs_debugged();
+}
+
++ (void)setJITTrapServicerExpected:(BOOL)expected {
+    atomic_store(&g_jit_trap_servicer_expected, expected);
+}
+
++ (BOOL)jitRegionClaimed {
+    return atomic_load(&g_jit_region_claimed);
+}
+
++ (BOOL)jitSelfMapAvailable {
+    static BOOL available = NO;
+    static BOOL tested = NO;
+    static BOOL testedWhileDebugged = NO;
+    @synchronized(self) {
+        BOOL debugged = ish_cs_debugged();
+        if (!tested || (!available && debugged && !testedWhileDebugged)) {
+            available = ish_ios_self_map_selftest();
+            tested = YES;
+            testedWhileDebugged = debugged;
+        }
+        return available;
+    }
 }
 
 + (BOOL)jitRegionInstalled {
@@ -4139,17 +4246,19 @@ static const char **xnet_c_strings(NSArray<NSString *> *list, NSMutableArray *ke
 
 + (BOOL)installJITRegionIfEnabled {
     @synchronized(self) {
-    if (atomic_load(&g_jit_region_installed)) return YES;
-    NSString *mode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
-    if (mode.length > 0 && ![mode isEqualToString:@"automatic"] && ![mode isEqualToString:@"jit"]) {
-        return NO;
-    }
-    NSInteger mb = [[NSUserDefaults standardUserDefaults] integerForKey:@"agent.jit.regionMB"];
-    if (mb < 16 || mb > 96) mb = 32;
-    NSString *reason = nil;
-    BOOL ok = ish_ios_install_jit_region((size_t)mb << 20, &reason);
-    if (!ok) NSLog(@"[JIT] region not installed: %@", reason);
-    return ok;
+        if (atomic_load(&g_jit_region_claimed)) return YES;
+        NSString *mode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
+        if (![mode isEqualToString:@"jit"]) return NO;
+        if (!ish_os_enforces_txm() && [self jitSelfMapAvailable]) {
+            atomic_store(&g_jit_region_claimed, true);
+            return YES;
+        }
+        NSInteger mb = [[NSUserDefaults standardUserDefaults] integerForKey:@"agent.jit.regionMB"];
+        if (mb < 16 || mb > 112) mb = 64;
+        NSString *reason = nil;
+        BOOL ok = ish_ios_install_jit_region((size_t)mb << 20, &reason);
+        if (!ok) NSLog(@"[JIT] region not installed: %@", reason);
+        return ok;
     }
 }
 

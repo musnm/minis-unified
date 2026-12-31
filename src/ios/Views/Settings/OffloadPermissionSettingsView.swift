@@ -6,8 +6,8 @@ import SwiftUI
 ///   1. a global **approval mode** (Automatic / Manual / Allow All),
 ///   2. per-**action category** overrides (shell, file writes, browser, …),
 ///   3. the existing per-command **privacy** rows for `apple-*`,
-/// plus a read-only device-capabilities block that separates environment evidence
-/// and user grants from capabilities that still require a device test.
+/// plus a read-only device-capabilities block that only appears on a
+/// jailbroken device.
 struct OffloadPermissionSettingsView: View {
     @ObservedObject private var manager = OffloadPermissionManager.shared
     @ObservedObject private var configGate = MinisConfigPermissionStore.shared
@@ -92,7 +92,9 @@ struct OffloadPermissionSettingsView: View {
                 }
             }
 
-            deviceCapabilitiesSection
+            if device.isJailbroken {
+                deviceCapabilitiesSection
+            }
         }
         .navigationTitle("Permissions")
         .navigationBarTitleDisplayMode(.inline)
@@ -112,10 +114,7 @@ struct OffloadPermissionSettingsView: View {
                 }
             }
         }
-        .onAppear { probeDevice() }
-        .onReceive(NotificationCenter.default.publisher(for: .deviceEnvironmentDidUpdate)) { _ in
-            probeDevice()
-        }
+        .onAppear { device.probe() }
     }
 
     // MARK: - Section 1: approval mode
@@ -173,51 +172,33 @@ struct OffloadPermissionSettingsView: View {
 
     private var deviceCapabilitiesSection: some View {
         Section {
-            capabilityRow("JIT Acceleration", device.jitEnabled ? "已启用" : (device.jitAvailable ? "可执行内存可用，翻译器未启用" : "不可用"), good: device.jitEnabled)
-            capabilityRow("签名 JIT 权限", device.jitAvailable ? "可用" : "不可用", good: device.jitAvailable)
-            capabilityRow("JIT 调试器", device.jitDebuggerAttached ? "已附加" : "未附加", good: device.jitDebuggerAttached)
-            capabilityRow("System File Reads", device.systemFileReadStatus, good: device.systemFileReadAvailable)
-            capabilityRow("System File Writes", device.systemFileWriteStatus, good: device.systemFileWriteAvailable)
-            capabilityRow("Root Execution", device.rootExecutionStatus, good: device.rootExecutionAvailable)
             HStack {
-                Text("越狱根")
+                Text(AppLocalized("JIT Acceleration"))
                 Spacer()
-                Text(device.jailbreakRoot ?? "未检测到")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                Text(device.jitEnabled ? AppLocalized("Enabled") : AppLocalized("Off"))
+                    .foregroundColor(.secondary)
+            }
+            HStack {
+                Text(AppLocalized("System File Access"))
+                Spacer()
+                Text(AppLocalized("Read-only"))
+                    .foregroundColor(.secondary)
+            }
+            HStack {
+                Text(AppLocalized("Root Execution"))
+                Spacer()
+                Text(AppLocalized("Off"))
+                    .foregroundColor(.secondary)
             }
             Button {
-                probeDevice()
+                device.probe()
             } label: {
                 Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
             }
         } header: {
             Text(AppLocalized("Device Capabilities"))
         } footer: {
-            Text(AppLocalized("These values are detected from the current install. Host file rows become authorized only after a grant; Root Execution is marked verified only after a real terminal probe."))
-        }
-    }
-
-    private func capabilityRow(_ title: String, _ value: String, good: Bool) -> some View {
-        HStack {
-            Text(AppLocalized(String.LocalizationValue(title)))
-            Spacer()
-            Text(value)
-                .foregroundStyle(good ? .green : .secondary)
-        }
-    }
-
-    private func probeDevice() {
-        device.probe()
-        Task.detached(priority: .utility) {
-            let canExecute = ProJITCanExecute()
-            let installed = ISHKernel.jitRegionInstalled()
-            let debugger = ISHKernel.jitDebuggerAttached()
-            await MainActor.run {
-                device.updateJITProbe(canExecute: canExecute, installed: installed, debugger: debugger)
-            }
+            Text(AppLocalized("Only shown on a Jailbroken device. These capabilities are detected, not granted here."))
         }
     }
 

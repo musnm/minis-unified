@@ -71,14 +71,14 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
 
 struct ToolsSettingsView: View {
     @AppStorage(AgentToolSwitch.browser.key) private var browserEnabled: Bool = AgentToolSwitch.browser.defaultValue
-    @AppStorage(LinuxAcceleration.modeKey) private var accelMode: String = LinuxAcceleration.defaultMode
-    @AppStorage("agent.jit.regionMB") private var jitRegionMB: Int = 32
+    @AppStorage(LinuxAcceleration.modeKey) private var accelMode: String = LinuxAcceleration.optimized
+    @AppStorage("agent.jit.regionMB") private var jitRegionMB: Int = 64
     /// [T-device-shell] `agent.run.environment` — app / device / hybrid.
     @AppStorage(AgentRunEnvironment.key) private var runEnvironment: String = AgentRunEnvironment.app.rawValue
     @State private var jitDebugger: Bool? = nil
     @State private var showJITSetup = false
-    @State private var directJITAvailable: Bool?
-    @State private var jitRegionInstalled: Bool?
+    /// Executable memory without a debugger (TrollStore / jailbreak below iOS 26).
+    @State private var jitSelfMap: Bool? = nil
     // [T-user-ask]
     @AppStorage(UserAskSettings.enabledKey) private var userAskEnabled: Bool = UserAskSettings.defaultEnabled
     @AppStorage(UserAskSettings.timeoutMinutesKey) private var userAskTimeout: Int = UserAskSettings.defaultTimeoutMinutes
@@ -95,10 +95,9 @@ struct ToolsSettingsView: View {
     var body: some View {
         let _ = environmentRefresh
         Form {
-            // Keep Pro's engine controls; a fresh install uses automatic JIT.
+            // Pro's Linux acceleration modes and JIT status controls.
             Section {
                 Picker(selection: $accelMode) {
-                    Text("自动（权限允许时启用 JIT）").tag(LinuxAcceleration.automatic)
                     Text(AppLocalized("Source Default")).tag(LinuxAcceleration.source)
                     Text(AppLocalized("JIT Kernel")).tag(LinuxAcceleration.jit)
                     Text(AppLocalized("Optimized")).tag(LinuxAcceleration.optimized)
@@ -107,37 +106,28 @@ struct ToolsSettingsView: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-                if accelMode == LinuxAcceleration.automatic || accelMode == LinuxAcceleration.jit {
-                    Stepper(value: $jitRegionMB, in: 16...96, step: 16) {
+
+                if accelMode == LinuxAcceleration.jit {
+                    Stepper(value: $jitRegionMB, in: 16...112, step: 16) {
                         HStack {
                             Text(AppLocalized("Code Region"))
                             Spacer()
                             Text("\(jitRegionMB) MB").foregroundColor(.secondary)
                         }
                     }
-                }
-                HStack {
-                    Label("JIT 加速", systemImage: "bolt.fill")
-                    Spacer()
-                    Text(jitStatusText)
-                        .foregroundStyle(jitStatusColor)
-                }
-                HStack {
-                    Text("调试器")
-                    Spacer()
-                    Text(jitDebugger == nil ? "检测中…" : (jitDebugger! ? "已附加" : "未附加"))
-                        .foregroundColor(jitDebugger == true ? .green : .secondary)
-                }
-                HStack {
-                    Text("可执行内存")
-                    Spacer()
-                    Text(directJITAvailable == nil ? "检测中…" : (directJITAvailable == true ? "可用" : "不可用"))
-                        .foregroundColor(directJITAvailable == true ? .green : .secondary)
-                }
-                Button {
-                    showJITSetup = true
-                } label: {
-                    Label("检查 JIT 设置…", systemImage: "arrow.clockwise.circle")
+                    HStack {
+                        Text(AppLocalized("JIT Status"))
+                        Spacer()
+                        Text(jitStatusText)
+                            .foregroundColor(jitReady ? Color.green : Color.secondary)
+                    }
+                    if !jitReady {
+                        Button {
+                            showJITSetup = true
+                        } label: {
+                            Label(LKey("Set Up JIT…"), systemImage: "bolt.fill")
+                        }
+                    }
                 }
             } header: {
                 Text(AppLocalized("Linux Acceleration"))
@@ -293,13 +283,26 @@ struct ToolsSettingsView: View {
             // (minis-config, a settings reset) may have changed it while this
             // view was off screen.
             toolLoadingMode = ToolLoadingSettings.globalMode
-            refreshJITState()
+            // Probe once per appearance. The debugger indicator uses CS_DEBUGGED;
+            // it must never execute the JIT BRK trap from a Settings page.
+            jitDebugger = ISHKernel.jitDebuggerAttached()
+            jitSelfMap = ISHKernel.jitSelfMapAvailable()
+            if !DeviceEnvironmentInfo.current.supportsDeviceShell,
+               runEnvironment != AgentRunEnvironment.app.rawValue {
+                runEnvironment = AgentRunEnvironment.app.rawValue
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceEnvironmentDidUpdate)) { _ in
             environmentRefresh += 1
         }
-        .onChange(of: showJITSetup) { showing in
-            if !showing { refreshJITState() }
+        .onChange(of: runEnvironment) { _ in
+            AIChatViewModel.syncDeviceRootBridgeInBackground()
+        }
+        .onChange(of: accelMode) { mode in
+            if mode == LinuxAcceleration.jit, ISHKernel.jitDebuggerAttached() == false,
+               !ISHKernel.jitSelfMapAvailable() {
+                showJITSetup = true
+            }
         }
         .sheet(isPresented: $showJITSetup) {
             JITSetupSheet(attached: $jitDebugger)
@@ -310,32 +313,15 @@ struct ToolsSettingsView: View {
         }
     }
 
-    private func refreshJITState() {
-        Task.detached(priority: .utility) {
-            _ = ISHKernel.installJITRegionIfEnabled()
-            let available = ProJITCanExecute()
-            let installed = ISHKernel.jitRegionInstalled()
-            let debugger = ISHKernel.jitDebuggerAttached()
-            await MainActor.run {
-                directJITAvailable = available
-                jitRegionInstalled = installed
-                jitDebugger = debugger
-            }
-        }
-    }
+    /// JIT can run when a debugger services the trap protocol or the process
+    /// can map executable memory itself.
+    private var jitReady: Bool { jitDebugger == true || jitSelfMap == true }
 
     private var jitStatusText: String {
-        if jitRegionInstalled == true { return "已启用" }
-        if accelMode == LinuxAcceleration.source || accelMode == LinuxAcceleration.optimized {
-            return "当前模式未请求 JIT（切换后重启生效）"
-        }
-        if directJITAvailable == true { return "可执行内存可用，翻译器未启用" }
-        if directJITAvailable == false { return "不可用或未授予签名权限" }
-        return "检测中…"
-    }
-
-    private var jitStatusColor: Color {
-        jitRegionInstalled == true ? .green : .secondary
+        if jitDebugger == nil && jitSelfMap == nil { return "—" }
+        if jitDebugger == true { return AppLocalized("Debugger Attached") }
+        if jitSelfMap == true { return AppLocalized("Available (no debugger needed)") }
+        return AppLocalized("Not Attached")
     }
 
     /// [T-device-shell] Options the picker may show on this device.
@@ -389,8 +375,8 @@ struct ToolsSettingsView: View {
 
     private var accelFooter: String {
         switch accelMode {
-        case LinuxAcceleration.automatic, LinuxAcceleration.jit:
-            return "启动时会在签名允许执行内存的情况下自动尝试 ARM64 翻译器。上方状态显示实际安装结果；系统拒绝时会继续使用 gadget 分发器。"
+        case LinuxAcceleration.jit:
+            return AppLocalized("Runs the ARM64 translator instead of the gadget dispatcher. iOS 26/27 only grants executable memory to an attached debugger or a platform binary, so JIT needs StikDebug or a TrollStore install. Allocated once at launch; 64 MB covers most sessions. Restart the app after setup.")
         case LinuxAcceleration.optimized:
             // [T-opt-decouple] This footer used to advertise the request-side
             // optimisation set (byte-stable prefix, 1h tools TTL, batched image
@@ -461,29 +447,18 @@ struct ToolsSettingsView: View {
 
 // MARK: - Acceleration modes
 
-/// One engine preference, with automatic JIT as the fresh-install default.
-/// Request/model optimizations keep their independent Pro settings.
+/// The three Pro Linux acceleration modes.
 enum LinuxAcceleration {
     static let modeKey = "agent.linux.acceleration.mode"
-    static let automatic = "automatic"
-    static let defaultMode = automatic
     static let source = "source"
     static let jit = "jit"
     static let optimized = "optimized"
 
     static var current: String {
-        let defaults = UserDefaults.standard
-        if let stored = defaults.string(forKey: modeKey) { return stored }
-        defaults.set(defaultMode, forKey: modeKey)
-        return defaultMode
+        UserDefaults.standard.string(forKey: modeKey) ?? optimized
     }
 
-    static var jitRequested: Bool {
-        current == automatic || current == jit
-    }
-
-    /// True only after the kernel installed and retained a working translator region.
-    static var isJIT: Bool { ISHKernel.jitRegionInstalled() }
+    static var isJIT: Bool { current == jit }
     static var isOptimized: Bool { current == optimized }
 }
 
@@ -692,6 +667,16 @@ enum JITBootstrap {
 #endif
     }
 
+    /// Claim while StikDebug is attached, before lazy iSH boot.
+    static func claimIfPossible() {
+#if !targetEnvironment(simulator)
+        ISHKernel.setJITTrapServicerExpected(isStikDebugInstalled)
+        guard LinuxAcceleration.isJIT, !ISHKernel.shared.isBooted,
+              !ISHKernel.jitRegionClaimed() else { return }
+        ISHKernel.installJITRegionIfEnabled()
+#endif
+    }
+
     /// husk-jit.js as base64url, which StikDebug's `script-data` expects.
     static func scriptBase64URL() -> String? {
         guard let url = Bundle.main.url(forResource: "husk-jit", withExtension: "js"),
@@ -852,6 +837,7 @@ struct JITSetupSheet: View {
                     }
                     Button {
                         attached = JITBootstrap.debuggerAttached
+                        if attached == true { JITBootstrap.claimIfPossible() }
                         message = attached == true
                             ? AppLocalized("Debugger attached — JIT will install on the next boot.")
                             : AppLocalized("No debugger is attached yet.")

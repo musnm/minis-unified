@@ -510,6 +510,7 @@ struct MinisApp: App {
     private func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            Task { @MainActor in JITBootstrap.claimIfPossible() }
             // [T-soul-diag] Cache against SOUL.md each time the app comes to
             // the front; logged when it differs from last time.
             // [FIX-261019-19] …and refreshed when the disk names someone else.

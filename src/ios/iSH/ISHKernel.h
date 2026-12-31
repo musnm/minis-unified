@@ -42,6 +42,12 @@ extern const int ISHKernelBootDisabledByDiagnostics;
 /// and servicing the breakpoint JIT protocol. Safe to call when none is: the
 /// unserviced trap is stepped over and reported as NO.
 + (BOOL)jitDebuggerAttached;
+/// Whether the current process can self-map executable memory (TrollStore/jailbreak).
++ (BOOL)jitSelfMapAvailable;
+/// Whether a JIT region has already been claimed for this process.
++ (BOOL)jitRegionClaimed;
+/// Only StikDebug responds to the JIT trap protocol; do not trap unless installed.
++ (void)setJITTrapServicerExpected:(BOOL)expected;
 
 /// Install a prepared executable region into libish, if the user enabled JIT
 /// (`agent.jit.enabled`) and a debugger is attached. Called from boot, before

@@ -19,17 +19,15 @@ for source in (modkit / "build").glob("*.py"):
     ast.parse(source.read_text(), filename=str(source))
 
 settings = (ios / "Views/Settings/SettingsSheet.swift").read_text()
-assert 'Section("扩展功能")' not in settings
-assert settings.count('Text("开发者")') == 1
-assert settings.count('Text("逆向工具")') == 1
+tools = (ios / "Views/Settings/ToolsSettingsView.swift").read_text()
+assert settings.count('Section("扩展功能")') == 1
 assert settings.count('ModKitPersonaView()') == 1
 assert settings.count('MMKHostAccessSettingsView(') == 1
 assert settings.count('MMKAnalysisSettingsView(') == 1
 assert 'captureProxy' not in settings
 
-for name in ["ToolsSettingsView.swift", "OffloadPermissionSettingsView.swift"]:
-    text = (ios / "Views/Settings" / name).read_text()
-    assert "jitRegionInstalled()" in text or "jitRegionInstalled" in text
+assert "jitSelfMapAvailable" in tools
+assert "jitDebuggerAttached" in tools
 
 for folder in [ios, modkit / "features"]:
     for source in folder.rglob("*.swift"):
@@ -49,12 +47,15 @@ assert (dest / "ModKitAppCatalog.m").read_text().count("ModKitAppCatalog") > 0
 assert (modkit / "features/05-reverse-toolchain/reconstruction/Sources/ReverseAnalysisKit/AppCatalog.swift").exists()
 assert "g_jit_region_installed" in (ios / "iSH/ISHKernel.m").read_text()
 tools = (ios / "Views/Settings/ToolsSettingsView.swift").read_text()
-assert "static let defaultMode = automatic" in tools
-for mode in ["automatic", "source", "jit", "optimized"]:
+for mode in ["source", "jit", "optimized"]:
     assert f".tag(LinuxAcceleration.{mode})" in tools
+assert "static let defaultMode = automatic" not in tools
 assert "Stepper(value: $jitRegionMB" in tools
 assert "DeviceEnvironmentInfo.shared" not in (ios / "Agent/Offload/OffloadPermissionManager.swift").read_text()
-assert "if (atomic_load(&g_jit_region_installed)) return YES;" in (ios / "iSH/ISHKernel.m").read_text()
+jit_source = (ios / "iSH/ISHKernel.m").read_text()
+assert "ish_cs_debugged" in jit_source
+assert "setJITTrapServicerExpected" in jit_source
+assert "jitRegionClaimed" in jit_source
 assert tools.count('Label("上下文窗口", systemImage: "text.alignleft")') == 1
 assert "modKitAutoContextEnabled" not in (ios / "Agent/Chat/AIChatViewModel+Compaction.swift").read_text()
 assert "modKitAutoContextEnabled" not in (ios / "Agent/Chat/AIChatViewModel+Offloading.swift").read_text()
@@ -116,11 +117,12 @@ for source in [
     assert "artifact" in text.lower(), source
 assert "recordArtifact(argsJson: argsJson)" in (ios / "Agent/Chat/AIChatViewModel+ConcurrentTools.swift").read_text()
 
-# Root Execution must be proven by the native Root persona shell, never by
-# the App process UID. The child must report both uid and gid 0.
+# Permissions keep the Pro device-capability contract: the capability section
+# is a read-only jailbreak probe and does not claim root from the app UID.
 permission_manager = (ios / "Agent/Offload/OffloadPermissionManager.swift").read_text()
-assert "ModKitNativeShell.execute" in permission_manager
-assert '"id -u && id -g"' in permission_manager
+assert "final class PermissionDeviceCapabilities" in permission_manager
+assert "FileManager.default" in permission_manager
+assert "isJailbroken" in permission_manager
 assert "geteuid() == 0" not in permission_manager
 gate = ios / "iSH/Terminal/ModKit/ModKitContextGate.swift"
 assert not gate.exists()
