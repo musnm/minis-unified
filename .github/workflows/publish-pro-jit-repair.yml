@@ -1,0 +1,42 @@
+name: Publish checked patch from temporary branch
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: publish/pro-jit-3e499c4
+          fetch-depth: 0
+      - name: Build exact tree and push source repair
+        env:
+          GIT_AUTHOR_NAME: Operit Repair Agent
+          GIT_AUTHOR_EMAIL: operit-repair@users.noreply.github.com
+          GIT_AUTHOR_DATE: '1798730701 +0000'
+          GIT_COMMITTER_NAME: Operit Repair Agent
+          GIT_COMMITTER_EMAIL: operit-repair@users.noreply.github.com
+          GIT_COMMITTER_DATE: '1798730701 +0000'
+        run: |
+          set -euo pipefail
+          git checkout --detach 818c7df618bddf568479ddc4ffbd9f1bf300ad16
+          python3 - <<'PY'
+          import base64,gzip,hashlib,re,subprocess
+          from pathlib import Path
+          text=Path('.github/workflows/apply-capability-repair.yml').read_text()
+          encoded=re.search(r"encoded = '''(.*?)'''",text,re.S).group(1)
+          edits=[(4613,4614,''),(6266,6267,'f'),(7241,7242,''),(7653,7653,'/'),(7834,7835,'T'),(8021,8021,'z'),(8379,8379,'/'),(8528,8528,'/'),(10987,10987,'/'),(11173,11173,'/'),(11500,11500,'/'),(12375,12376,''),(13196,13197,'')]
+          for a,b,v in reversed(edits): encoded=encoded[:a]+v+encoded[b:]
+          raw=gzip.decompress(base64.b64decode(encoded,validate=True))
+          assert hashlib.sha256(raw).hexdigest()=='7fc2784b9a9ac336652a1872681fd7be54ee7ba123986fa57608f6f71fbfb2a7'
+          subprocess.run(['git','apply','--binary','-'],input=raw,check=True)
+          PY
+          test "$(git write-tree)" = 9e710a32e071bf393118d8f58c97467c68ee019b
+          commit=$(printf 'Restore Pro JIT safety and settings behavior\n' | git commit-tree 9e710a32e071bf393118d8f58c97467c68ee019b -p 818c7df618bddf568479ddc4ffbd9f1bf300ad16)
+          test "$commit" = 3e499c44edddbd1c234afefc716fee71a5e5c074
+          git push origin "$commit:refs/heads/repair/rootless-shell-runtime-20261230"
+          test "$(git ls-remote origin refs/heads/repair/rootless-shell-runtime-20261230 | cut -f1)" = "$commit"
+          echo "Published and verified $commit"
