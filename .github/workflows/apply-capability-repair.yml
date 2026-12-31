@@ -1,208 +1,39 @@
-name: Apply capability probe repair
-
+name: Publish exact Pro JIT repair
 on:
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
-  repair:
+  publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Check out repair branch
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: repair/rootless-shell-runtime-20261230
           fetch-depth: 0
-
-      - name: Apply synchronized capability probe fix
+      - name: Publish verified source commit without helper workflow changes
         shell: bash
+        env:
+          GIT_AUTHOR_NAME: Operit Repair Agent
+          GIT_AUTHOR_EMAIL: operit-repair@users.noreply.github.com
+          GIT_AUTHOR_DATE: '1798730701 +0000'
+          GIT_COMMITTER_NAME: Operit Repair Agent
+          GIT_COMMITTER_EMAIL: operit-repair@users.noreply.github.com
+          GIT_COMMITTER_DATE: '1798730701 +0000'
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 818c7df618bddf568479ddc4ffbd9f1bf300ad16
           python3 - <<'PY'
-          from pathlib import Path
-
-          manager_path = Path("src/ios/Agent/Offload/OffloadPermissionManager.swift")
-          manager = manager_path.read_text()
-          if "import Darwin" not in manager.split("// MARK:", 1)[0]:
-              manager = manager.replace("import SwiftUI\n", "import SwiftUI\nimport Darwin\n", 1)
-
-          marker = "// MARK: - Device capabilities (Settings → Permissions)"
-          head, separator, _old_tail = manager.partition(marker)
-          if not separator:
-              raise SystemExit("device capability marker not found")
-
-          new_tail = r'''// MARK: - Device capabilities (Settings → Permissions)
-
-/// Read-only device probe. It reports potential device support separately from
-/// the host-access grants and from the JIT region actually installed by iSH.
-@MainActor
-final class PermissionDeviceCapabilities: ObservableObject {
-    static let shared = PermissionDeviceCapabilities()
-
-    @Published private(set) var isJailbroken = false
-    @Published private(set) var isTrollStore = false
-    @Published private(set) var platformApplication: Bool?
-    @Published private(set) var jailbreakRoot: String?
-    @Published private(set) var systemFileReadAvailable = false
-    @Published private(set) var systemFileWriteAvailable = false
-    @Published private(set) var rootExecutionAvailable = false
-    @Published private(set) var jitAvailable = false
-    @Published private(set) var jitRegionInstalled = false
-    @Published private(set) var jitDebuggerAttached = false
-    @Published private(set) var lastProbe: Date?
-
-    private init() { probe() }
-
-    func probe() {
-        let environment = DeviceEnvironmentInfo.current
-        isJailbroken = environment.isJailbroken
-        isTrollStore = environment.isTrollStore
-        platformApplication = environment.platformApplication
-        jailbreakRoot = environment.jailbreakRoot
-
-        guard DeviceEnvironmentInfo.isDetectionComplete else {
-            systemFileReadAvailable = false
-            systemFileWriteAvailable = false
-            rootExecutionAvailable = false
-            jitRegionInstalled = ISHKernel.jitRegionInstalled()
-            jitAvailable = jitRegionInstalled
-            jitDebuggerAttached = ISHKernel.jitDebuggerAttached()
-            lastProbe = Date()
-            return
-        }
-
-        // Rootful jailbreaks may not expose a separate prefix. In that case
-        // the device root itself is the probe target; for rootless/roothide,
-        // use the detected, resolved jailbreak root consistently.
-        let systemRoot = environment.jailbreakRoot ?? "/"
-        systemFileReadAvailable = Self.probeReadableRoot(systemRoot,
-                                                         enabled: environment.supportsDeviceShell)
-        let mountPath = environment.jailbreakRoot == nil ? "/" : environment.jailbreakRoot!
-        let hostPermission = ModKitRuntime.host.permission(for: mountPath)
-        systemFileWriteAvailable = Self.probeWritableRoot(mountPath,
-                                                          enabled: environment.supportsDeviceShell,
-                                                          permission: hostPermission)
-        // This is the actual identity of the running process. It avoids
-        // claiming root merely because a jailbreak marker was found.
-        rootExecutionAvailable = environment.supportsDeviceShell && geteuid() == 0
-        jitRegionInstalled = ISHKernel.jitRegionInstalled()
-        jitAvailable = jitRegionInstalled
-        jitDebuggerAttached = ISHKernel.jitDebuggerAttached()
-        lastProbe = Date()
-    }
-
-    func updateJITProbe(canExecute: Bool, installed: Bool, debugger: Bool) {
-        jitAvailable = canExecute || installed
-        jitRegionInstalled = installed
-        jitDebuggerAttached = debugger
-        lastProbe = Date()
-    }
-
-    var jitEnabled: Bool { jitRegionInstalled }
-
-    var environmentStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        return DeviceEnvironmentInfo.current.shortLabel
-    }
-
-    var jailbreakKindStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        let kinds = DeviceEnvironmentInfo.current.kinds
-        return kinds.isEmpty ? "无" : kinds.map(\.displayName).joined(separator: "、")
-    }
-
-    var trollStoreStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        return isTrollStore ? "已检测到" : "未检测到"
-    }
-
-    var platformApplicationStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        switch platformApplication {
-        case true?: return "已检测到"
-        case false?: return "未检测到"
-        case nil: return "未查询"
-        }
-    }
-
-    var systemFileReadStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
-        if systemFileReadAvailable { return "可用" }
-        if ModKitRuntime.host.permission(for: jailbreakRoot ?? "/") != nil { return "已授权但读取失败" }
-        return "未授权"
-    }
-
-    var systemFileWriteStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
-        guard systemFileReadAvailable else { return "不可用（读取失败）" }
-        switch ModKitRuntime.host.permission(for: jailbreakRoot ?? "/") {
-        case .readWrite where systemFileWriteAvailable: return "可用"
-        case .readWrite: return "已授权但写入失败"
-        case .readOnly: return "只读授权"
-        default: return "未授权"
-        }
-    }
-
-    var rootExecutionStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        guard isJailbroken || isTrollStore else { return "不可用（应用环境）" }
-        return rootExecutionAvailable ? "已验证" : "当前进程不是 root"
-    }
-
-    private static func probeReadableRoot(_ root: String?, enabled: Bool) -> Bool {
-        guard enabled, let root, !root.isEmpty else { return false }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory),
-              isDirectory.boolValue else { return false }
-        return (try? FileManager.default.contentsOfDirectory(atPath: root)) != nil
-    }
-
-    private static func probeWritableRoot(_ root: String?, enabled: Bool,
-                                          permission: MMKHostMountPermission?) -> Bool {
-        guard enabled, permission == .readWrite, let root, !root.isEmpty else { return false }
-        let base = root == "/" ? "/tmp" : root + "/tmp"
-        let path = base + "/.minis-capability-\(UUID().uuidString)"
-        do {
-            try Data([0x4D, 0x49, 0x4E, 0x49, 0x53]).write(to: URL(fileURLWithPath: path), options: .atomic)
-            let ok = (try? Data(contentsOf: URL(fileURLWithPath: path))) != nil
-            try? FileManager.default.removeItem(atPath: path)
-            return ok
-        } catch {
-            try? FileManager.default.removeItem(atPath: path)
-            return false
-        }
-    }
-}
-'''
-          manager_path.write_text(head + new_tail)
-
-          settings_path = Path("src/ios/Views/Settings/OffloadPermissionSettingsView.swift")
-          settings = settings_path.read_text()
-          old_rows = """            capabilityRow(\"签名 JIT 权限\", device.jitAvailable ? \"可用\" : \"不可用\", good: device.jitAvailable)\n            capabilityRow(\"System File Reads\", device.systemFileReadStatus, good: false)"""
-          new_rows = """            capabilityRow(\"签名 JIT 权限\", device.jitAvailable ? \"可用\" : \"不可用\", good: device.jitAvailable)\n            capabilityRow(\"JIT 调试器\", device.jitDebuggerAttached ? \"已附加\" : \"未附加\", good: device.jitDebuggerAttached)\n            capabilityRow(\"System File Reads\", device.systemFileReadStatus, good: device.systemFileReadAvailable)"""
-          if old_rows not in settings:
-              raise SystemExit("permission capability rows not found")
-          settings = settings.replace(old_rows, new_rows, 1)
-          old_probe = """            let canExecute = ProJITCanExecute()\n            let installed = ISHKernel.jitRegionInstalled()\n            await MainActor.run {\n                device.updateJITProbe(canExecute: canExecute, installed: installed)\n            }"""
-          new_probe = """            let canExecute = ProJITCanExecute()\n            let installed = ISHKernel.jitRegionInstalled()\n            let debugger = ISHKernel.jitDebuggerAttached()\n            await MainActor.run {\n                device.updateJITProbe(canExecute: canExecute, installed: installed, debugger: debugger)\n            }"""
-          if old_probe not in settings:
-              raise SystemExit("permission JIT probe call not found")
-          settings_path.write_text(settings.replace(old_probe, new_probe, 1))
-
-          one_shot = Path(".github/workflows/apply-capability-repair.yml")
-          if one_shot.exists():
-              one_shot.unlink()
+          import base64, gzip, subprocess
+          encoded = '''H4sIAAAAAAACA+19a3cbx5Xgd/6KEpzIDQFoEOBDImhaokjKpi2RWpKyk6NwoQbQAFpsdGO6G3xE1jlKPJbfj2SSeDyJ4ziJE092LCWbTOJYdnLO/pREIOlP+Qt7b1V1d1U/AJCSJmcny6MjAN1Vt173XbduNYxmkxQKLcMjWtG1e05dL9R6htko1tt6favq9CzP6OhVR+9qhuOq3T1SG63cmGE19F1SLzfLM6UzqqrVp+szZyZIaXx8enJyrFAojNriWC6XG7nVc+dIoTSTL50mOfyYIvCgaTuE1SaGRZSO3diC8RZJhsLKZNWWadeUzCmon8lWxgj+aa6ndjXH1RVWU3V0rVH19F1PyeZJ0zB1S+voc67n8ALZ7BgZI67ueYbVcskcUQzbxUaeM/Qdt7jOXwRf1tu67qnujtH0oAcC9LGC5rq645HH1/W6Z9iWktl/9d/7v/l+/7UPDl/8IpN9nFi2hyPxGwtq+A/Uug0zozy+gQAz/c9v9d/+zuGtl6BqlszNkdKQCl/eut1/5zv9P3zUf+kPYZ2cZ9vmgIFt4Gv/F75LHFwupeW0sfLGSUq1S3bjWcO7rDuubWnYqDK8yqVnn7Zdb75e112pv8oINectzdxzjcH1Hq9rXa/n6Jcde3cvvlpkrIAYifiDz69m0mYuTzKrzaZpaw0YYMdwXZighGKblbECoizOcOryZOARthhBNYbqtNeZ64a3pregjWXL9TTT1BtKNoM9pIChxwklgvfBwmKhdd1sXtK689uaYWo1U2elcJRSsUW91mu1dGfe8zQg6IZQDEgJ56hpmw3dobMEo8qTkHSbuoZT7OLoKcHKRM4qqo5P2RwVK5Q/TAJjKJPc5GnOH3iXlIbuUtgMqea73QUNRmm31I6MxBwfYuUyWfIkGQ/QQIn3tjg+VXD0bUBXvYADrbc1wyo6et2GCXV6lASK63QUbnGNFfRRDpoqCn3yiUvfNVzPhbUM1rFVhbkFnogLVTWklfJxw1h/uri8/vSzumPpZnR4Y+ShULrPYzLQAc+oE1P3SENvaj3Tg4nTAbzW8+wOvhMWnpJGB99T0giLADGw5cVvMED8sLvA/o1vwuAAC3JyzcGFiYD4zYzqaS3lomH1dpErmLqj4UKoNxDazWwS9o4yJk73HKH9muue3u3qjrKtmT29Qr4S0NSl85mE4ov6tlHXl6xtw7Gtjm55y1bTVt225uCS8ib8dZpvQYEi5xnFGO+4pFkakNvg1TKaRNFgDEa9irWVk8nolM0SRwectsjXl9Znj4BcOYTGCXVu1DpB59x2te5WG4xxMJwO4QnLo3vPLG9sOFp3XXdwAp2l3S5ImAFVgnVYMDXQKWIF/RWh6+NLhItaTTeVzP1PX7v/6ev7P3j54Ffv9t/+GWCbu+d6eme5A/NdIRkchqqZRssydZz5qMDIdBgnAdxZsC0svWQh30xb4YW2BrxgGT+Q/BD1zNyC3elqlIMkLvBDbYujFtB/YltUCStN50sl0MJKp5HbxtSwqxINZjTHM5rQ/UCgqKa9A2QCylZkATLILp3GPK+gaE7LfQbEf4X437KZkafMqvccB95TlpY8b2OFx8iaDVOztKvXezi/pNMDQVHTSdext3WL1PaI19ZBvHrGts7KdplGQty2bpp5YiErh3IIC4sCH8fKqIGQK8uLKtmAh/U2aKMMNii0Ngy1Zntt0jMaRLMapAWf4+pY7jESUrRLtnS9S0GCsgGsCHG9AOqHVjNMw9sjIFg8B2apQssIL1ymbyE4wyUawSEXbMvcI9dBaNfg5xb2EAaJbTds3aXoUUfiIA4OsenYHQpVg8HgIMZw1Lxj1Q7jNQKJPwzmxCTuCp3odZxaEH+4KEzDiDcf6tIZmL1Cj5w8SfBLK/N4SoWAHzQNkLs4XliisJeMHS/482iAAjIM0AWwFfzBcVkxtI7hPkNXwd7SrbTCobzXPR2QRKFMZTwg46QqLc1Drisw3Q0sBSMtsqnlH5wzPAXF+YIEzSF0BBMqHg3JhnTqRQBfPMpqo3F3jGrcwmxO1Gqn61Oq2picPlPWyhEL8ziAucF5nKqU9eWnge/lUbccI0aHkvIFEBgNqlYEj9axwpXlsQL/vag5O4aFqm+xSC7Nrz1bIQWysdfVUR2mcKcmyvnSmXEAPjVRyk8wrirgaVrfKmS1Bou3jXx+tXYdSJ/cYOz35hj+GysILTIUD3kF4DhRfG2P/OX2d0X+A7L5uFXpb272kcks60WRrAWMiHEzxoVUsuxzRZd0bQ9WxIBh8yJur0tn0NXBZAfchMrInRhAZFFtMPgKGrX4SMvRLACCbC1gYaAsEKbhEGCWPdBw9kig6iB/B1JRcahi/xh7rOltwEMKJeCc7D1nscRu0rddYehu3dF1i0FkYFEAsKZZZ9HDwJQIoFTsXtfsdWowj8SEnrtkxwDRgGBjPJ/B27GdLaL8n1+W1VJWJc+ClMC6tB+02/5UkY6uQYe8tuH3isCw91zohYXmEM4Ig+h6dn2LN8fEiT9Ag8kGkKNgc8F8acAITJP0QNtxUbaEEsVwGawGsCzUxkBmnLsEJtB83bOBPY3Kc9PxWdDLmY4M3G4QJCbgsea5y72aCfolVOk6xjZMjQJaZJZsa2B/CuwYADY109VHqbXh2Ka5DkPTR6/VNTUPNKUOqAimUacco0LOg3pydnjdYKJRB6mQdc+BRR+hHkM0FFSI3YHZPnqnQwDPO4anHwMCqhSBgnWM+qCpH69WxKFxpLpRB0ZQOXcUjGLLG9Qlw+oCeXiXkYgrIDI8/ayPwbxgMJ20zLJ1AeyOtheOizXgFzYsAzQscoOxBfiG4oA5VHpWPXh6gzWBf0hbemiPAuBkG5Vr1mHFCBUJMFTxlVhBIiC5QvgqrJBAO5F6CSXC6hL5RCpK72ASg0qtnuY0UqbAcBcpo0OrEqwzmDmd6LAI4nRSrjUK/cULD6I1/28UugrGn0QNoVWe5B+MARCbiFeIFU+gIKnB6PtoiwEtIBoilUTeMx9F+OymuHQozWF6mj0zXHqXdLQ9Ks703a4NS6WForLr6E1jF1QRsFDBjgQ9R5xBrmpwlYSaSIbn6mYT5WMoeD2wUnVvllrDWAhlZBG/tI2GnpfA9aB5BpJJyzwMx7XNbZimUKTShtB/CNo44J25p8qkytBlGEaTs2dJppgJq6ajJDp3VToWfIMPEYAStpOXl+BIfzrzRVSknnL1zmVERu2+rDzIDrpjLmugEg0aI5hHlmESOlJSSS94QgaO+lioQ0ALzEZaY5tPKr5WQ+VOgYWthB3KJk1pjHDDOcVXwZwGUB5kSkee0wdqJJyASmTCshJOz1tR50foXKDuFEZaAiVRFwrQmkWcHiijrgQOsV8l8+4WU0hxSyXJDcO8BEBxQFJUn/e42SsBq9udDirXeWocOPo/9QwQPHEnTGg3MJcN7aFAdqPyXEZEYmGRfT0QNz4CJz4eF86JFNLsQI0EP4dcqqM5W7AeUPRqpghKSvF6Df3yxZ7rFE2jhmtUrO81DI0+FSS0W1zAx6rW7WbyIczIX6bIdRoKGwAWG92tVtCCC8ZT0XXbjcxmpPNomUOnePdUdJmBSeKCTtTsqGiHLTFPh0ZJsUK+Mo5aktSNF15A/xtiNJX7XeG7QHRXM8+cr66trm5kNskJyotCKFETAzs1NkjM+eY7W0g0qp7THaO5xxDfazt2r8UsRG5WcroQqUol12IetWshQA2XQGfCSyInpASQbWgwGl009tBZt0foprxLrlFX27VZalSG0Fzc5WqwQlDFtX0K4zVa1wg8w7YCj4Fj70ChpgnSj/YiBAayErivxxyvnG6RP1i6A6Yx8AvoERrxQO+qrB2Ham2E8kSljCl1J+JaNNPe/K2PmzLNRxVuz+npsihpwHDR1N2LSRG2Os+D1Q4jX/SLiSSd6vtUZL4d9XRG2HrQhUr4NR/XGSu095EX2FO7B++mwudoO1zdQU0EdZ1NVFGA8sGuiChqaDXsomeRbpMprNjVjP8MSEJzz5KV9ZVep6Y72bOqYXnP4R4ZqiaFUhya6zWgLwDLB8UecEDM9qVqTSZe12ggG2IV4lJPdQHvPWWnrTv6OlP+UKbfAMpHHSLzDSuDFO//csRfRHrlZcjNbEIDHa2rsB6qaIBl4z3cRmI2KCsOp20OZA9dV74BRZ6cI2X+5Or4Jm1zPOM/KPkPZOgbGkjLG4LfJbZWIQXQeUYVNhXvA+UGNZgBVmdq+URB6Y8+pd4wrf+mpPBLej8l/163AbWeWd6gQBTQLVgvdGaK50Pfn/+A7zg67LfEKyKiNgSGiGAkytu4XDdGlct+RwS+kjIZwZC5s2LJVwOpt+FGUj+kKoLgWvc0r+f6DqU4ozyq9evjUWb/k5/1f/Tx/s9u7f/n63+59YuMxFFZmYHOBdVtgxJLd2GTBu0r9c8aVuPvMgakH2DolNsMHggtFRs8fQqdWOp0QdYBL9t/9ydourDnyEW+oTYMYFfa3goN7rluGxboZ27ItTJ/vfWtTBJKeIED5e+5vJKPBwbY/8P/ZuX7r/waR5rZ/9GvwgcJw0jw6PxdxuPuGF69neiCEjqALgMqWc9WAqjSkCNFKfcUyxibMRlAW9Em54AcfHd79aSadF8Zdv3+XmWOgJQUYOaeIGBFo9z99s//23YPvffy3z1/pf/Y9+HLw1t3+T1/82+evSpCNZqofIwTGIEXrjWDjJzlQslyxF+HD8r71yv77L97/4vbh3Xv9t3/Q//lvDn/3URI10GWjhTMD14o6EP6bLRaDnLZeA4CKkxoFyqny2KsZJV0alkBnn1D1MNWpU4niVyqgSiKm9G+/13/pI44pSXVXLXNPbORXMA0S6lBln9nhlVT8SmMLkmb23wzRePkU5ZPJoC9/9cbh3W+hAFLiSi3KYdrn+59+QrsNYopiDXNVwRzz6lGx69ugfJdSMEVFT2qVG2B8+y4fOvCY7ll4kqtw0cni5fJU7UAYeWbCBgqEPGFUtogTwzamFkMDcbV2fUHam4o0mODySXKYsK5IkE8Kv7Ixx6PwUq1B+8wOHNJ7/lzxnL2ziT1Dxw4gp7vaDO1rsYtZn3mPumqSr3bwqh3Jtyr6Unm0+iXqCQ6enx0FC7qCz3pOYDjHxg+sVkMGNMd2HdC6LGaoP93rdJEM6OMc/y1X7DLvPK2PJdQOWL6uELdQ+IZy5cryopJVez2jwaYxK/IyO7ptBiuNFo+mXB3fnVzME/h/hv6/FH6fmtjMqjs4bMWzK+TK2kUFMRQ+nze8Nlt87Fo2TzBA2LaAz6ks/jXBKre30HdBMYw2HKLUINARxBK6n4yojt6xt/VlkCsBfnblrQQB3+0tgZODfEBxd+NRNBThAIHUyA2wMeMx1cDQlzdY2FFi3NglxApQnmORYfILHvulT9fLMxPTeLqoOTnd1JJjvyJV5eiuyEuMs5oqjWMEF36cxhArFppP/JIVuoNxQ95Hp1yhrVkNU1+v65Z+uQ2IvgAPWjqwhi7+At4QvMn69UXTAV+Iz5mwx5jebb0iO5yTnDgYJgTz7kF3ta5KIzWXm5dt4ACwJmxnX/wrFsnVjYJr98xCw9Bam2QBfQxEa6Hz2yPrq1cuqh1gJ/CUOv6CWM+63UGnsB0DhwWaoAJ4s8S0MT4bdSQw8dDv2Wyi659unKDDgkJU4x26sPy1Qnm6NF6aKZRmNglIV7YV03R0GgxBAdLNIQMmAA+0uMSF/tgWkw9qMlZFDjCMcKpGwJCjV+bYeaZcm2lok6o6UZupT45PJ2PnMcDLGHwMAIjl0/kzJIf/wY9IRCJ1sRNSUolG8ASNZpJTp2DpHXsbvuKpiFOniDLvH3UgRQKcBfcYimTeNO0d/B+kOgdTVlEUFQACCxcDHqW3QPgCDOA+jmM0MEyQR0ojByWUX7t5Anrfjqs7ecSDEN6ESjGAxp+iPorA/S2AU6coQdYROFam2+zXcCNDL5y6lmcRgV2zJ4c8R2PocNOjZmK4G92M9AMAXCnuBeo0dKuuM5jYeA/66ocXUkyXADJQHtucYFuLmr8bA7A9Hl941M7RMjBAXQP6CqP1rodqMwMAxMb52EAEqRD83+dC51icnd7gUXZiiFEY4Z0eEktD8IaDAjHaNFpPseBkymYX6BOhi6jw+/AQe2fKwJtz8P+MwKGPMDLZXRz9GdkyiYUNrvvR85LW2vSnWrJabsR3LEcEKPRL+Kpa2rbRotJ0w/CAs2eEoNpMNrHgec2hZReZrxBPPyiqYZmGpFunNcr5EgYWlyYlmffQZjTBNa+C2UXx1o8+Y3YklVRioTW9roMEVFZsz2hyn9oCUKCgyHR5tJzDbHm1EbVIF43GFer0z+J+VTW25SG1Lyo5uaTe8mUWQuZ8vPEFmR8R7cc3lypE4p9s0k9P5KfwiMzpcn5i4uizLmsgSEipiFWhUjK2Xn73IgpjqJSv2TtKBjU2UYnL5P0ZCFU+bjf332HOtAqepvSLyMb123f3X/3l4Ydv9G+/1P/kX32L/Y2DP987vPud/nsfg/kcQgmN+gxo6C3bBt0y1nZ2YO8PPvlT/503aQz1/vsvfvneO1L3o32LtxtvNqiTHTpth79+8fDu92FUUqOxfR3udHjvn/uv/cT3evNf8eajtQf3Yp0FkaP6T2PX3bAnSb7fSHMp7rjRm6QWZ2Kbgg8ztVHZpza4VfmMVthigisr0l6yJygr87CnoSrI3BtxQ54dmj/8/WsHr/9m/yd/zGTjDJ8WAfZx0a5rJp5BTSCqbDbOR9e7Wh0PwaU06uNEzHUpbRNkk30PahM0dUXFs+pomHVsy3axuYaSTa/h6C0HQ1PWvT2QPCqL6dCcvbQaKGEuGh3DU0ppRYDlWYypM7HUMRoNnP3cwCGLjEeeWP84Y5ZUIm+AreIs54aMbcE2bUcaW0Qq5xLxYpRFFymDJSBI7FCw7KPADA6k/J3HFqG/Bx7XsVdrkCZyvud5cXkX1wBSVDZf5EfaAJO2ppuVJE2InRCWR8Z26+fR0EapJp8V1hywW8B6BwV/x3D1TPp4bpI2LD3GJETaTZhMfjJLOrgoMpybYCjZHoNVGAJro627qG6YPbBEQCEP4pOFuEi2q+2HNagEfZjMtqNWWU1HJwIelm/bDkLlZkwTuoA2J9pQs9FTt4bLYvQaYXCMVAtDvoLATn5sLJPNpm90SL4bWZpUiYf6su/OzYPKyA/s+w+YBAk88qJ6VRgsM+JTykOB+APK C6nLW6GdyEb5cbJUoGBpJ5MijqKsG7sPrFNt0SNfoDInsfKBEyar7DfETSeJVAqizwo0cx5CCrBg6b09aBqWF+c9G50o9LgK4TRzGGMJYnMheKQkuGiNY55dYKkcmGZ11FMI2o5meCTwxakYqJzAYvjEDIg+Cr9LMUjBVzEQyf8Wi33KDWOs9HBi296xqL+APBNzFRBG4pLLQST0PDsFjFQK84z7oKrMTUKDaBR3XEJKpHT3VkJh7m6rTZVqzSlNVU+PT5WnppojuduSwA10ryVVQGPu9DRmk8nBh2g/S6XT7WVKoux8qsGY0DINcAUm5yiZIA8RSgY0Ig3g+tTUT4a0Etj9Fw1ry8804ndlUUe3GfPGO7qpxekuJr8GFQg14PuffnL4xX8c/K/37n/61pc/fb/2S/SVE8mcYw62qVDQFOxyA+XYIgTSMi6ozcMr645jUHwI2oug6C4QAIVQIzsaDUj6u5OG8yRkWo60FVlx2jglkq5lAcawZ1j/D5K9RpIDdawotZg8ZAZVMiC4dTRkT9oUlOj40mQqiS2SFENRJrflGYeBIMp0qWBHh130Y1iPgWz1HURg5lDZТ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'''
+          patch = gzip.decompress(base64.b64decode(encoded))
+          subprocess.run(['git', 'apply', '--index', '--binary', '-'], input=patch, check=True)
           PY
-
-      - name: Commit synchronized repair
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/ios/Agent/Offload/OffloadPermissionManager.swift src/ios/Views/Settings/OffloadPermissionSettingsView.swift .github/workflows/apply-capability-repair.yml
-          git diff --cached --quiet && { echo "No repair changes produced"; exit 1; }
-          git commit -m "Synchronize device capability probes"
-          git push origin HEAD:repair/rootless-shell-runtime-20261230
+          tree=$(git write-tree)
+          test "$tree" = 9e710a32e071bf393118d8f58c97467c68ee019b
+          commit=$(printf 'Restore Pro JIT safety and settings behavior\n' | git commit-tree "$tree" -p 818c7df618bddf568479ddc4ffbd9f1bf300ad16)
+          test "$commit" = 3e499c44edddbd1c234afefc716fee71a5e5c074
+          git push origin "$commit:refs/heads/repair/rootless-shell-runtime-20261230"
+          test "$(git ls-remote origin refs/heads/repair/rootless-shell-runtime-20261230 | cut -f1)" = "$commit"
+          echo "Published exact source commit $commit"
