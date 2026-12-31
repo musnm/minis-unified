@@ -1,10 +1,10 @@
-name: Fix Pro JIT publication payload
+name: Correct Pro JIT publication payload checksum
 on:
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
-  fix:
+  correct:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -12,13 +12,8 @@ jobs:
         with:
           ref: publish/pro-jit-3e499c4
           fetch-depth: 0
-      - name: Correct and verify embedded patch
+      - name: Normalize patch payload and verify original object hash
         shell: bash
-        env:
-          GIT_AUTHOR_NAME: Operit Repair Agent
-          GIT_AUTHOR_EMAIL: operit-repair@users.noreply.github.com
-          GIT_COMMITTER_NAME: Operit Repair Agent
-          GIT_COMMITTER_EMAIL: operit-repair@users.noreply.github.com
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -26,12 +21,10 @@ jobs:
           from pathlib import Path
           path = Path('.github/workflows/apply-capability-repair.yml')
           text = path.read_text()
-          match = re.search(r"encoded = '''([A-Za-z0-9+/=]+)'''", text)
+          match = re.search(r"encoded = '''(.*?)'''", text, re.S)
           if not match:
               raise SystemExit('embedded payload missing')
           encoded = match.group(1)
-          if len(encoded) != 16917:
-              raise SystemExit(f'unexpected source length: {len(encoded)}')
           edits = [(4613,4614,''),(6266,6267,'f'),(7241,7242,''),(7653,7653,'/'),(7834,7835,'T'),(8021,8021,'z'),(8379,8379,'/'),(8528,8528,'/'),(10987,10987,'/'),(11173,11173,'/'),(11500,11500,'/'),(12375,12376,''),(13196,13197,'')]
           for start, end, replacement in reversed(edits):
               encoded = encoded[:start] + replacement + encoded[end:]
@@ -39,11 +32,10 @@ jobs:
           digest = hashlib.sha256(raw).hexdigest()
           if len(encoded) != 16920 or digest != '7fc2784b9a9ac336652a1872681fd7be54ee7ba123986fa57608f6f71fbfb2a7':
               raise SystemExit(f'payload verification failed: len={len(encoded)} sha256={digest}')
-          text = text[:match.start(1)] + encoded + text[match.end(1):]
-          path.write_text(text)
+          path.write_text(text[:match.start(1)] + encoded + text[match.end(1):])
           print(f'PASS exact payload: {len(raw)} bytes sha256={digest}')
           PY
           git diff --check
           git add .github/workflows/apply-capability-repair.yml
-          git commit -m 'Correct exact source payload for publication'
+          git commit -m 'Normalize exact source payload for publication'
           git push origin HEAD:refs/heads/publish/pro-jit-3e499c4
