@@ -47,6 +47,16 @@ jobs:
           git apply /tmp/pro-jit-repair.patch
           git diff --check
           python3 source-build/check_runtime_repairs.py .
+          git add \
+            source-build/check_runtime_repairs.py \
+            src/ios/Agent/Offload/OffloadPermissionManager.swift \
+            src/ios/MinisApp.swift \
+            src/ios/Views/Settings/OffloadPermissionSettingsView.swift \
+            src/ios/Views/Settings/SettingsSheet.swift \
+            src/ios/Views/Settings/ToolsSettingsView.swift \
+            src/ios/iSH/ISHKernel.h \
+            src/ios/iSH/ISHKernel.m
+          test "$(git diff --cached --name-only | wc -l | tr -d ' ')" = "8"
           tree="$(git write-tree)"
           test "$tree" = "9e710a32e071bf393118d8f58c97467c68ee019b"
           echo "PASS: repaired tree=$tree"
