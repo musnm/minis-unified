@@ -1,0 +1,37 @@
+name: Normalize exact Pro JIT publication blob
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  normalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: publish/pro-jit-3e499c4
+          fetch-depth: 0
+      - name: Repair damaged base64 transport using checksum target
+        run: |
+          set -euo pipefail
+          cat > /tmp/normalize.py <<'PY'
+          import base64, gzip, hashlib, re
+          from pathlib import Path
+          p=Path('.github/workflows/apply-capability-repair.yml')
+          t=p.read_text()
+          m=re.search(r"encoded = '''(.*?)'''",t,re.S)
+          s=m.group(1)
+          ops=[(4613,4614,''),(6266,6267,'f'),(7241,7242,''),(7653,7653,'/'),(7834,7835,'T'),(8021,8021,'z'),(8379,8379,'/'),(8528,8528,'/'),(10987,10987,'/'),(11173,11173,'/'),(11500,11500,'/'),(12375,12376,''),(13196,13197,'')]
+          for a,b,v in reversed(ops): s=s[:a]+v+s[b:]
+          raw=gzip.decompress(base64.b64decode(s,validate=True))
+          digest=hashlib.sha256(raw).hexdigest()
+          assert len(s)==16920 and digest=='7fc2784b9a9ac336652a1872681fd7be54ee7ba123986fa57608f6f71fbfb2a7',(len(s),digest)
+          p.write_text(t[:m.start(1)]+s+t[m.end(1):])
+          print(f'PASS exact patch: {len(raw)} bytes {digest}')
+          PY
+          python3 /tmp/normalize.py
+          git diff --check
+          git add .github/workflows/apply-capability-repair.yml
+          git commit -m 'Normalize exact patch payload for Pro publication'
+          git push origin HEAD:refs/heads/publish/pro-jit-3e499c4
