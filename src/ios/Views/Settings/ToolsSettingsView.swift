@@ -295,9 +295,6 @@ struct ToolsSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .deviceEnvironmentDidUpdate)) { _ in
             environmentRefresh += 1
         }
-        .onChange(of: runEnvironment) { _ in
-            AIChatViewModel.syncDeviceRootBridgeInBackground()
-        }
         .onChange(of: accelMode) { mode in
             if mode == LinuxAcceleration.jit, ISHKernel.jitDebuggerAttached() == false,
                !ISHKernel.jitSelfMapAvailable() {
