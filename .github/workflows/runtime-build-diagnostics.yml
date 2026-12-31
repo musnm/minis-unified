@@ -26,15 +26,14 @@ jobs:
           import re, sys
           from pathlib import Path
           lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-          matches = [i for i, line in enumerate(lines) if re.search(r'error:|fatal error:|ARCHIVE FAILED|Undefined symbols|ld: ', line)]
-          selected = set()
-          for i in matches:
-              selected.update(range(max(0, i-2), min(len(lines), i+5)))
-          report = '\n'.join(f'{i+1}: {lines[i]}' for i in sorted(selected))
-          if not report:
-              report = 'No compiler/error marker found. Archive log tail:\n' + '\n'.join(f'{i+1}: {lines[i]}' for i in range(max(0, len(lines)-50), len(lines)))
+          pattern = re.compile(r'^\d{4}-\d\d-\d\dT[^ ]+Z\s+.+:\d+:\d+:\s*(?:fatal )?error:')
+          matches = [(i, line) for i, line in enumerate(lines) if pattern.search(line)]
+          if not matches:
+              report = 'No Xcode file:line:column error records found. Archive log tail:\n' + '\n'.join(lines[-60:])
+          else:
+              report = '\n'.join(f'{i+1}: {line}' for i, line in matches[:80])
           Path(sys.argv[2]).write_text('## Archive diagnostics\n\n```text\n' + report + '\n```\n')
-          for line in report.splitlines()[:60]:
+          for line in report.splitlines()[:80]:
               safe = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::error title=Archive diagnostics::{safe}')
+              print(f'::error title=Archive compiler diagnostics::{safe}')
           PY
