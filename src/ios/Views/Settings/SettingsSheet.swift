@@ -168,6 +168,20 @@ struct SettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.row.soul")
+                    NavigationLink {
+                        ModKitPersonaView()
+                    } label: {
+                        Label {
+                            Text("思维")
+                        } icon: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white)
+                                .frame(width: 21, height: 21)
+                                .background(.pink, in: Circle())
+                        }
+                    }
+                    .accessibilityIdentifier("settings.row.persona")
                     NavigationLink(value: SettingsDestination.memory) {
                         Label {
                             Text("Memory")
@@ -227,12 +241,6 @@ struct SettingsSheet: View {
                         Label("逆向分析与目标 App", systemImage: "doc.text.magnifyingglass")
                     }
                     .accessibilityIdentifier("settings.row.analysis")
-                    NavigationLink {
-                        ModKitPersonaView()
-                    } label: {
-                        Label("思维注入", systemImage: "sparkles")
-                    }
-                    .accessibilityIdentifier("settings.row.persona")
                 }
 
                 Section("Storage") {
