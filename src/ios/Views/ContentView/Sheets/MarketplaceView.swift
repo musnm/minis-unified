@@ -72,8 +72,8 @@ struct MarketplaceAnyKey: CodingKey {
     var stringValue: String
     var intValue: Int? { nil }
 
-    init(_ string: String) { stringValue = string }
-    init?(stringValue: String) { self.stringValue = stringValue }
+    init(_ string: String) { stringValue = string; intValue = nil }
+    init?(stringValue: String) { self.stringValue = stringValue; intValue = nil }
     init?(intValue: Int) { return nil }
 }
 
@@ -856,8 +856,9 @@ struct MarketplaceView: View {
     @State private var tab: Tab = .mcp
     @StateObject private var mcpModel = MarketplaceMCPModel()
     @StateObject private var skillsModel = MarketplaceSkillsModel()
-    @ObservedObject private var mcpStore = MCPStore.shared
-    @ObservedObject private var skillStore = SkillStore.shared
+    @State private var installedMCPServers: [MCPServerConfig] = []
+    @State private var installedSkills: [Skill] = []
+    @State private var storeLoadTask: Task<Void, Never>?
 
     init() {}
 
@@ -884,6 +885,7 @@ struct MarketplaceView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    refreshInstalledStores()
                     if tab == .mcp { mcpModel.reload() } else { skillsModel.load() }
                 } label: {
                     Image(systemName: "arrow.clockwise")
@@ -893,12 +895,33 @@ struct MarketplaceView: View {
             }
         }
         .onAppear {
-            mcpStore.load()
-            skillStore.reload()
+            // Store construction opens SQLite and reads disk. Let SwiftUI draw
+            // the page first, then populate the installed markers on the next
+            // run-loop turn so opening Marketplace cannot block its first frame.
+            refreshInstalledStores()
             if tab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
+        }
+        .onDisappear {
+            storeLoadTask?.cancel()
+            storeLoadTask = nil
         }
         .onChange(of: tab) { newTab in
             if newTab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
+        }
+    }
+
+    private func refreshInstalledStores() {
+        storeLoadTask?.cancel()
+        storeLoadTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            let mcpStore = MCPStore.shared
+            let skillStore = SkillStore.shared
+            mcpStore.load()
+            skillStore.reload()
+            guard !Task.isCancelled else { return }
+            installedMCPServers = mcpStore.servers
+            installedSkills = skillStore.skills
         }
     }
 
@@ -933,7 +956,7 @@ struct MarketplaceView: View {
                     ForEach(mcpModel.servers) { server in
                         NavigationLink(destination: MarketplaceMCPDetailView(server: server)) {
                             MarketplaceMCPRow(server: server,
-                                              installed: server.isInstalled(in: mcpStore.servers))
+                                              installed: server.isInstalled(in: installedMCPServers))
                         }
                     }
                     if mcpModel.nextCursor != nil {
@@ -1014,7 +1037,7 @@ struct MarketplaceView: View {
                     ForEach(visible) { item in
                         NavigationLink(destination: MarketplaceSkillDetailView(item: item)) {
                             MarketplaceSkillRow(item: item,
-                                                installed: skillStore.skills.contains { $0.id == item.slug })
+                                                installed: installedSkills.contains { $0.id == item.slug })
                         }
                     }
                 }
@@ -1551,18 +1574,3 @@ struct MarketplaceSkillDetailView: View {
     private func install() {
         guard !isInstalling else { return }
         isInstalling = true
-        let item = self.item
-        Task { @MainActor in
-            do {
-                _ = try await SkillStore.shared.commitGitHubImport(urlString: item.sourceURL,
-                                                                    content: item.content)
-                isInstalling = false
-                showInstalled = true
-            } catch {
-                isInstalling = false
-                errorMessage = error.localizedDescription
-                showError = true
-            }
-        }
-    }
-}
