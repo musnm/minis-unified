@@ -1,5 +1,8 @@
 name: Restore complete Marketplace source
 'on':
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       target_branch:
@@ -16,9 +19,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Restore complete file and remove branch repair workflow
+      - name: Restore complete file and remove branch repair workflows
         env:
-          TARGET_BRANCH: ${{ inputs.target_branch }}
+          TARGET_BRANCH: ${{ inputs.target_branch || 'repair/rootless-shell-runtime-20261230' }}
         shell: bash
         run: |
           set -euo pipefail
