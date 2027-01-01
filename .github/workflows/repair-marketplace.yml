@@ -1,7 +1,9 @@
 name: Repair Marketplace source
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - repair/rootless-shell-runtime-20261230
 
 permissions:
   contents: write
@@ -56,7 +58,7 @@ jobs:
 '''
           new = '''        .onAppear {
             // Store construction opens SQLite and reads disk. Let SwiftUI draw
-            // the page first, then populate installed markers on the next turn.
+            // the page first, then populate the installed markers on the next turn.
             refreshInstalledStores()
             if tab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
         }
