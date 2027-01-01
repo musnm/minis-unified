@@ -498,7 +498,7 @@ enum ModelOptimizationSettings {
 
     /// Per-model override prefix. Full key: `agent.model.optimization.<modelID>`.
     static let perModelPrefix = "agent.model.optimization."
-    /// Which model the agent is currently bound to, so the request path (which
+    /// Which model the chat is currently bound to, so the request path (which
     /// has no model id in scope at some call sites) can resolve the per-model
     /// key without being rebuilt. Written by the model pickers on selection.
     static let activeModelKey = "agent.model.activeModelID"
@@ -924,6 +924,7 @@ struct ModelOptimizationModePicker: View {
 
 /// Manual native device shell console using the same executor as the agent.
 struct DeviceShellConsoleView: View {
+    @ObservedObject private var environmentObserver = DeviceEnvironmentObserver.shared
     @State private var command = ""
     @State private var transcript = ""
     @State private var running = false
@@ -957,10 +958,12 @@ struct DeviceShellConsoleView: View {
     }
 
     private var header: String {
-        guard DeviceEnvironmentInfo.current.supportsDeviceShell else {
-            return "No jailbreak or TrollStore device shell was detected."
+        guard environmentObserver.info.supportsDeviceShell else {
+            return DeviceEnvironmentInfo.isDetectionComplete
+                ? "No jailbreak or TrollStore device shell was detected."
+                : "Detecting the device environment…"
         }
-        let note = DeviceEnvironmentInfo.current.isSandboxed
+        let note = environmentObserver.info.isSandboxed
             ? "\n\nThis install is still sandboxed; protected device paths may be unavailable."
             : ""
         return "Device shell: \(DeviceShellExecutor.shellPath)" + note
@@ -969,6 +972,14 @@ struct DeviceShellConsoleView: View {
     private func run() {
         let line = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty, !running else { return }
+        let environment = environmentObserver.info
+        guard environment.supportsDeviceShell else {
+            let message = DeviceEnvironmentInfo.isDetectionComplete
+                ? "设备终端不可用：未检测到越狱或 TrollStore 环境。"
+                : "设备终端不可用：运行环境仍在检测。"
+            transcript += (transcript.isEmpty ? "" : "\n") + message + "\n"
+            return
+        }
         command = ""
         running = true
         transcript += (transcript.isEmpty ? "" : "\n") + "$ " + line + "\n"
@@ -1116,4 +1127,3 @@ struct ModelOptimizationSettingsView: View {
         .onAppear { globalMode = ModelOptimizationSettings.globalMode }
     }
 }
-
