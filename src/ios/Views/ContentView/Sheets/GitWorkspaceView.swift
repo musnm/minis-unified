@@ -160,8 +160,8 @@ enum GitWorkspaceDisk {
 // MARK: - GitHub token in the Keychain  [T-git-workspace]
 
 enum GitHubTokenKeychain {
-    private static let service = "minis.git.github"
-    private static let account = "token"
+    private static let service = MMKGitHubTokenVault.sharedService
+    private static let account = MMKGitHubTokenVault.sharedAccount
 
     private static var baseQuery: [String: Any] {
         [
@@ -171,7 +171,14 @@ enum GitHubTokenKeychain {
         ]
     }
 
+    private static func migrateLegacyTokenIfNeeded() {
+        let legacyService = (Bundle.main.bundleIdentifier ?? "OpenMinis") + ".github"
+        MMKGitHubTokenVault.migrateLegacy(service: legacyService, account: "personal-access-token")
+        MMKGitHubTokenVault.migrateLegacy(service: service, account: "personal-access-token")
+    }
+
     static func load() -> String? {
+        migrateLegacyTokenIfNeeded()
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
