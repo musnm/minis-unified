@@ -1,0 +1,109 @@
+name: Repair Marketplace source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: repair/rootless-shell-runtime-20261230
+          fetch-depth: 0
+      - name: Restore complete source and apply deferred store loading
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin fa402ace69ad2aedb5f126169f8daaf0ee6dbb7e
+          git show fa402ace69ad2aedb5f126169f8daaf0ee6dbb7e:src/ios/Views/ContentView/Sheets/MarketplaceView.swift > /tmp/MarketplaceView.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('/tmp/MarketplaceView.swift').read_text()
+          old = '''    @State private var tab: Tab = .mcp
+    @StateObject private var mcpModel = MarketplaceMCPModel()
+    @StateObject private var skillsModel = MarketplaceSkillsModel()
+    @ObservedObject private var mcpStore = MCPStore.shared
+    @ObservedObject private var skillStore = SkillStore.shared
+'''
+          new = '''    @State private var tab: Tab = .mcp
+    @StateObject private var mcpModel = MarketplaceMCPModel()
+    @StateObject private var skillsModel = MarketplaceSkillsModel()
+    @State private var installedMCPServers: [MCPServerConfig] = []
+    @State private var installedSkills: [Skill] = []
+    @State private var storeLoadTask: Task<Void, Never>?
+'''
+          assert source.count(old) == 1
+          source = source.replace(old, new)
+          old = '''                Button {
+                    if tab == .mcp { mcpModel.reload() } else { skillsModel.load() }
+'''
+          new = '''                Button {
+                    refreshInstalledStores()
+                    if tab == .mcp { mcpModel.reload() } else { skillsModel.load() }
+'''
+          assert source.count(old) == 1
+          source = source.replace(old, new)
+          old = '''        .onAppear {
+            mcpStore.load()
+            skillStore.reload()
+            if tab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
+        }
+        .onChange(of: tab) { newTab in
+'''
+          new = '''        .onAppear {
+            // Store construction opens SQLite and reads disk. Let SwiftUI draw
+            // the page first, then populate installed markers on the next turn.
+            refreshInstalledStores()
+            if tab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
+        }
+        .onDisappear {
+            storeLoadTask?.cancel()
+            storeLoadTask = nil
+        }
+        .onChange(of: tab) { newTab in
+'''
+          assert source.count(old) == 1
+          source = source.replace(old, new)
+          marker = '''    // MARK: MCP tab
+'''
+          method = '''    private func refreshInstalledStores() {
+        storeLoadTask?.cancel()
+        storeLoadTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            let mcpStore = MCPStore.shared
+            let skillStore = SkillStore.shared
+            mcpStore.load()
+            skillStore.reload()
+            guard !Task.isCancelled else { return }
+            installedMCPServers = mcpStore.servers
+            installedSkills = skillStore.skills
+        }
+    }
+
+'''
+          assert source.count(marker) == 1
+          source = source.replace(marker, method + marker)
+          assert source.count('installed: server.isInstalled(in: mcpStore.servers)') == 1
+          source = source.replace('installed: server.isInstalled(in: mcpStore.servers)', 'installed: server.isInstalled(in: installedMCPServers)')
+          assert source.count('installed: skillStore.skills.contains { $0.id == item.slug }') == 1
+          source = source.replace('installed: skillStore.skills.contains { $0.id == item.slug }', 'installed: installedSkills.contains { $0.id == item.slug }')
+          assert 'intValue = nil' not in source
+          assert '@ObservedObject private var mcpStore = MCPStore.shared' not in source
+          assert 'private func refreshInstalledStores()' in source
+          assert 'storeLoadTask?.cancel()' in source
+          assert 'installedMCPServers' in source and 'installedSkills' in source
+          target = Path('src/ios/Views/ContentView/Sheets/MarketplaceView.swift')
+          target.write_text(source)
+          print(f'Wrote complete {target}: {target.stat().st_size} bytes')
+          PY
+          rm .github/workflows/repair-marketplace.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/ios/Views/ContentView/Sheets/MarketplaceView.swift .github/workflows/repair-marketplace.yml
+          git commit -m "Restore complete deferred Marketplace implementation"
+          git push origin HEAD:repair/rootless-shell-runtime-20261230
