@@ -7,6 +7,8 @@ import SwiftUI
     private let injectionLogs: (() -> AnyView)?
     @State private var probing=false
     @State private var result:String?
+    @State private var probeTask: Task<Void, Never>?
+    @State private var probeRunID: UUID?
     public init(settings:MMKAnalysisSettings,probe:(()async throws->String)?=nil,targets:(()->AnyView)?=nil,injectionLogs:(()->AnyView)?=nil){self.settings=settings;self.probe=probe;self.targets=targets;self.injectionLogs=injectionLogs}
     public var body:some View {
         Form {
@@ -28,13 +30,45 @@ import SwiftUI
             footer:{Text("工具链已内置在 App 中，离线可用，无需联网安装。")}
             Section {
                 Button {
-                    guard let probe,!probing else{return};probing=true
-                    Task {defer{probing=false};do{result=try await probe()}catch{result=error.localizedDescription}}
-                } label:{Label(probing ? "检测中…":"检测已内置工具",systemImage:"checkmark.shield")}
-                .disabled(probe==nil || probing)
+                    guard let probe else { return }
+                    if probing {
+                        probeTask?.cancel()
+                        probeTask = nil
+                        probeRunID = nil
+                        probing = false
+                        result = "已取消检测"
+                        return
+                    }
+                    let runID = UUID()
+                    probeRunID = runID
+                    probing = true
+                    result = nil
+                    probeTask = Task { @MainActor in
+                        do {
+                            let output = try await probe()
+                            guard !Task.isCancelled, self.probeRunID == runID else { return }
+                            self.result = output
+                        } catch is CancellationError {
+                            guard self.probeRunID == runID else { return }
+                            self.result = "已取消检测"
+                        } catch {
+                            guard self.probeRunID == runID else { return }
+                            self.result = error.localizedDescription
+                        }
+                        guard self.probeRunID == runID else { return }
+                        self.probing = false
+                        self.probeTask = nil
+                    }
+                } label:{Label(probing ? "取消检测":"检测已内置工具",systemImage:probing ? "xmark.circle":"checkmark.shield")}
+                .disabled(probe==nil)
                 if let result {Text(result).font(.system(.caption,design:.monospaced)).textSelection(.enabled)}
             } header:{Text("工具链状态")}
-        }.navigationTitle("逆向分析")
+        }
+        .navigationTitle("逆向分析")
+        .onDisappear {
+            probeTask?.cancel()
+            probeTask = nil
+        }
     }
     private func capability(_ title:String,_ subtitle:String,_ icon:String,_ value:Binding<Bool>)->some View {
         Toggle(isOn:value){HStack(spacing:12){Image(systemName:icon).foregroundColor(.blue);VStack(alignment:.leading,spacing:3){Text(title);Text(subtitle).font(.caption).foregroundColor(.secondary)}}}
