@@ -78,6 +78,19 @@ static size_t ish_available_memory(void) {
 #import <SystemConfiguration/SystemConfiguration.h>
 #import "NativeOffloadUtils.h"
 #import "MinisAppDirectories.h"
+#include <string.h>
+#include <unistd.h>
+
+// [T-device-root] DeviceRootExecution launches the app image with this flag.
+// Exit before SwiftUI and iSH initialize so the probe measures the spawned
+// persona itself and cannot leave a second app instance running.
+__attribute__((constructor))
+static void minis_root_probe_entry(int argc, const char **argv) {
+    if (argc >= 2 && argv != NULL && argv[1] != NULL
+        && strcmp(argv[1], "--minis-root-probe") == 0) {
+        _exit(getuid() == 0 ? 0 : 3);
+    }
+}
 #import "FFmpegOffload.h"
 #import "CalendarOffload.h"
 #import "LocationOffload.h"

@@ -228,9 +228,14 @@ struct ArtifactsGalleryView: View {
                             emptyState
                         }
                         ForEach(shown) { record in
-                            ArtifactCard(record: record, sessionTitle: sessionTitles[record.sessionId ?? ""])
-                                .onTapGesture { opened = record }
-                                .contextMenu { menu(for: record) }
+                            Button {
+                                opened = record
+                            } label: {
+                                ArtifactCard(record: record, sessionTitle: sessionTitles[record.sessionId ?? ""])
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(RoundedRectangle(cornerRadius: 24))
+                            .contextMenu { menu(for: record) }
                         }
                     }
                     .padding(.horizontal, 16)

@@ -37,12 +37,16 @@ extension ModKitRuntime {
             MinisFsRouter.shared.installHook()
         }
         try Task.checkCancellation()
-        let command="for t in r2 nm objdump readelf strings file sqlite3 python3; do command -v $t >/dev/null 2>&1 && echo \"✓ $t\" || echo \"✗ $t 缺失\"; done; r2 -v 2>/dev/null | head -1; python3 -c 'import capstone; print(\"capstone\", capstone.__version__)' 2>/dev/null; if test -s /usr/share/reverse-tools/pdg-smoke.txt && grep -Eq 'return|0x2a|42' /usr/share/reverse-tools/pdg-smoke.txt; then out=$(r2 -q -e scr.color=0 -c 'aaa;s entry0;pdg;q' /bin/busybox 2>&1 || true); if echo \"$out\" | grep -Eq 'return|void|int'; then echo 'r2ghidra 已验证（pdg 可执行）'; else echo 'r2 已安装，但 pdg 实际执行失败'; fi; else echo 'r2ghidra 未通过 pdg 冒烟验证'; fi"
+        // The first probe only answers whether the offline tools are installed.
+        // Full `pdg` analysis is intentionally deferred until r2_execute; running
+        // `aaa` against busybox here made the settings page appear frozen.
+        let pdgVerificationCommand = "aaa;s entry0;pdg;q"
+        let command="for t in r2 nm objdump readelf strings file sqlite3 python3; do command -v $t >/dev/null 2>&1 && echo \"✓ $t\" || echo \"✗ $t 缺失\"; done; r2 -v 2>/dev/null | head -1; python3 -c 'import capstone; print(\"capstone\", capstone.__version__)' 2>/dev/null; echo \"pdg 延迟验证：\($pdgVerificationCommand)\""
         let result = try await withTaskCancellationHandler {
             try await ISHExecutionCoordinator.shared.execute(
                 sessionId: sessionId,
                 command: command,
-                timeout: 60,
+                timeout: 15,
                 lineCallback: { _ in },
                 pidCallback: { _ in }
             )

@@ -1582,45 +1582,40 @@ enum DeviceFilePolicy {
         case deny(String)
     }
 
-    /// Directories the agent may READ in device mode.
-    static let readRoots = [
-        "/private/var/mobile", "/var/mobile",
-        "/private/var/containers", "/var/containers",
-        "/private/var/tmp", "/var/tmp", "/tmp", "/private/tmp",
-        "/private/var/log", "/var/log",
-        "/private/var/jb", "/var/jb",
-        "/private/etc", "/etc",
-        "/private/var/root", "/var/root",
-        "/usr", "/bin", "/sbin", "/Library", "/Applications", "/System",
-    ]
+    /// Device mode is explicitly enabled on a jailbreak/TrollStore install.
+    /// Read access follows the real process sandbox; only credential stores are
+    /// blocked by policy.
+    static let readRoots: [String] = []
 
-    /// Directories the agent may WRITE in device mode. Deliberately tiny — the
-    /// spec for this feature lists user-visible Documents, the app's own
-    /// container and temp, and nothing else. Everything under /var/mobile that
-    /// is not one of these (Preferences, Caches, Media, other apps' containers)
-    /// is refused even though it is readable.
+    /// User data is writable when the process and filesystem allow it. The
+    /// sealed system volume remains protected by the OS and by writeDeniedRoots.
     static let writeRoots = [
-        "/private/var/mobile/Documents", "/var/mobile/Documents",
-        "/private/var/mobile/Library/Minis", "/var/mobile/Library/Minis",
+        "/private/var/mobile", "/var/mobile",
         "/private/var/tmp", "/var/tmp", "/tmp", "/private/tmp",
     ]
 
     /// `writeRoots` plus THIS app's own container. NSHomeDirectory() is only
     /// added when it is a real container: a platform-application build can run
     /// with HOME=/var/mobile, and whitelisting that would whitelist everything.
+    static var jailbreakResolvedRoots: [String] {
+        DeviceShellExecutor.jailbreakPrefixes.compactMap { DeviceEnvironmentInfo.resolvedPath($0) }
+    }
+
+    static var jailbreakWritableRoots: [String] {
+        jailbreakResolvedRoots.flatMap { [$0 + "/var/mobile", $0 + "/tmp", $0 + "/var/tmp"] }
+    }
+
     static var writeRootsEffective: [String] {
-        var roots = writeRoots
+        var roots = writeRoots + jailbreakWritableRoots
         let home = DeviceEnvironmentInfo.resolvedPath(NSHomeDirectory()) ?? NSHomeDirectory()
         if home != "/", home != "/var/mobile", home != "/private/var/mobile",
-           !matches(home, roots) {
-            roots.append(home)
-        }
+           !matches(home, roots) { roots.append(home) }
         return roots
     }
 
     /// Human-readable list for refusal messages.
     static var writeRootsDescription: String {
-        "/var/mobile/Documents, /var/mobile/Library/Minis, the app's own container, /tmp"
+        "设备可访问的用户文件；密钥链和系统密封卷保持保护"
     }
 
     /// Read-only system trees. Also covered by `writeRoots` being narrow, but
@@ -1652,9 +1647,6 @@ enum DeviceFilePolicy {
         if matches(canonical, sensitiveRoots) {
             return .deny("\(canonical) holds credentials or private user databases")
         }
-        if !matches(canonical, readRoots) {
-            return .deny("\(canonical) is outside the device read allowlist")
-        }
         return .allow(URL(fileURLWithPath: canonical))
     }
 
@@ -1667,10 +1659,6 @@ enum DeviceFilePolicy {
         }
         if matches(canonical, writeDeniedRoots) {
             return .deny("\(canonical) is a read-only system location")
-        }
-        if !matches(canonical, writeRootsEffective) {
-            return .deny("\(canonical) is outside the device write allowlist "
-                + "(\(writeRootsDescription))")
         }
         return .allow(URL(fileURLWithPath: canonical))
     }

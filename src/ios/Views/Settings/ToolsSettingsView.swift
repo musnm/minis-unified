@@ -78,7 +78,8 @@ struct ToolsSettingsView: View {
     @State private var jitDebugger: Bool? = nil
     @State private var showJITSetup = false
     /// Executable memory without a debugger (TrollStore / jailbreak below iOS 26).
-    @State private var jitSelfMap: Bool? = nil
+    @State private var directJITAvailable: Bool? = nil
+    @State private var jitRegionInstalled: Bool? = nil
     // [T-user-ask]
     @AppStorage(UserAskSettings.enabledKey) private var userAskEnabled: Bool = UserAskSettings.defaultEnabled
     @AppStorage(UserAskSettings.timeoutMinutesKey) private var userAskTimeout: Int = UserAskSettings.defaultTimeoutMinutes
@@ -116,17 +117,36 @@ struct ToolsSettingsView: View {
                         }
                     }
                     HStack {
-                        Text(AppLocalized("JIT Status"))
+                        Text(AppLocalized("JIT Acceleration"))
                         Spacer()
-                        Text(jitStatusText)
-                            .foregroundColor(jitReady ? Color.green : Color.secondary)
+                        Text(directJITAvailable == nil ? "—"
+                             : directJITAvailable == true ? "可执行内存可用" : "不可用")
+                            .foregroundColor(directJITAvailable == true ? .green : .secondary)
                     }
-                    if !jitReady {
-                        Button {
-                            showJITSetup = true
-                        } label: {
-                            Label(LKey("Set Up JIT…"), systemImage: "bolt.fill")
-                        }
+                    HStack {
+                        Text("调试器")
+                        Spacer()
+                        Text(jitDebugger == nil ? "—"
+                             : jitDebugger == true ? "已附加" : "未附加")
+                            .foregroundColor(jitDebugger == true ? .green : .secondary)
+                    }
+                    HStack {
+                        Text("翻译器区域")
+                        Spacer()
+                        Text(jitRegionInstalled == nil ? "—"
+                             : jitRegionInstalled == true ? "已安装" : "未安装")
+                            .foregroundColor(jitRegionInstalled == true ? .green : .secondary)
+                    }
+                    if jitRegionInstalled == false {
+                        Text("“未安装”表示当前 iSH 翻译器还没有预留可执行代码区域。请先完成 JIT 设置，并重启 Minis 让区域重新初始化。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button {
+                        showJITSetup = true
+                    } label: {
+                        Label(LKey("Set Up JIT…"), systemImage: "bolt.fill")
                     }
                 }
             } header: {
@@ -172,30 +192,30 @@ struct ToolsSettingsView: View {
                 // working page backed by the device shell, app files or live
                 // network service rather than a placeholder row.
                 NavigationLink(value: SettingsDestination.deviceTerminal) {
-                    Label("Device Terminal", systemImage: "terminal")
+                    Label(AppLocalized("Device Terminal"), systemImage: "terminal")
                 }
-                NavigationLink(destination: DeviceStatusView()) {
-                    Label("Device Status", systemImage: "gauge")
+                NavigationLink(value: SettingsDestination.deviceStatus) {
+                    Label(AppLocalized("Device Status"), systemImage: "gauge")
                 }
-                NavigationLink(destination: MarketplaceView()) {
-                    Label("Marketplace", systemImage: "bag")
+                NavigationLink(value: SettingsDestination.marketplace) {
+                    Label(AppLocalized("Marketplace"), systemImage: "bag")
                 }
-                NavigationLink(destination: GitWorkspaceView(embedsNavigation: false)) {
-                    Label("Git Workspace", systemImage: "arrow.triangle.branch")
+                NavigationLink(value: SettingsDestination.gitWorkspace) {
+                    Label(AppLocalized("Git Workspace"), systemImage: "arrow.triangle.branch")
                 }
                 if DeviceEnvironmentInfo.current.supportsDeviceShell {
-                    NavigationLink(destination: DevicePackagesView()) {
-                        Label("Packages", systemImage: "shippingbox")
+                    NavigationLink(value: SettingsDestination.packages) {
+                        Label(AppLocalized("Packages"), systemImage: "shippingbox")
                     }
                 }
                 if DeviceEnvironmentInfo.current.supportsDeviceShell && !DeviceEnvironmentInfo.current.isSandboxed {
-                    NavigationLink(destination: FileBrowserView.deviceRoot()) {
-                        Label("Device Files", systemImage: "folder")
+                    NavigationLink(value: SettingsDestination.deviceFiles) {
+                        Label(AppLocalized("Device Files"), systemImage: "folder")
                     }
                 }
                 if environmentOptions.count > 1 {
-                    NavigationLink(destination: SystemChangesView()) {
-                        Label("System Changes", systemImage: "clock.arrow.circlepath")
+                    NavigationLink(value: SettingsDestination.systemChanges) {
+                        Label(AppLocalized("System Changes"), systemImage: "clock.arrow.circlepath")
                     }
                 }
                 if DeviceEnvironmentInfo.isDetectionComplete {
@@ -307,29 +327,22 @@ struct ToolsSettingsView: View {
 
     @MainActor
     private func refreshJITState(showSetupIfUnavailable: Bool = false) async {
-        // jitSelfMapAvailable may perform a memory self-test and take a kernel
-        // lock. Do not block settings rendering or navigation on the main actor.
+        // The native capability checks may perform a memory self-test and take
+        // a kernel lock. Keep them off the main actor so navigation stays live.
         let state = await Task.detached(priority: .utility) {
-            (ISHKernel.jitDebuggerAttached(), ISHKernel.jitSelfMapAvailable())
+            (ProJITCanExecute(), ISHKernel.jitDebuggerAttached(), ISHKernel.jitRegionInstalled())
         }.value
         guard !Task.isCancelled else { return }
-        jitDebugger = state.0
-        jitSelfMap = state.1
-        if showSetupIfUnavailable, accelMode == LinuxAcceleration.jit, !state.0, !state.1 {
+        directJITAvailable = state.0
+        jitDebugger = state.1
+        jitRegionInstalled = state.2
+        if showSetupIfUnavailable, accelMode == LinuxAcceleration.jit, state.0 == false {
             showJITSetup = true
         }
     }
 
-    /// JIT can run when a debugger services the trap protocol or the process
-    /// can map executable memory itself.
-    private var jitReady: Bool { jitDebugger == true || jitSelfMap == true }
-
-    private var jitStatusText: String {
-        if jitDebugger == nil && jitSelfMap == nil { return "—" }
-        if jitDebugger == true { return AppLocalized("Debugger Attached") }
-        if jitSelfMap == true { return AppLocalized("Available (no debugger needed)") }
-        return AppLocalized("Not Attached")
-    }
+    /// The direct executable-memory test is the capability used by the JIT mode.
+    private var jitReady: Bool { directJITAvailable == true }
 
     /// [T-device-shell] Options the picker may show on this device.
     private var environmentOptions: [AgentRunEnvironment] { AgentRunEnvironment.availableCases }
@@ -383,7 +396,7 @@ struct ToolsSettingsView: View {
     private var accelFooter: String {
         switch accelMode {
         case LinuxAcceleration.jit:
-            return AppLocalized("Runs the ARM64 translator instead of the gadget dispatcher. iOS 26/27 only grants executable memory to an attached debugger or a platform binary, so JIT needs StikDebug or a TrollStore install. Allocated once at launch; 64 MB covers most sessions. Restart the app after setup.")
+            return "使用 ARM64 翻译器代替 gadget 分发器。可执行内存需要已附加调试器或具备相应签名；完成 JIT 设置后请重启 Minis。翻译器区域未安装时，JIT 不能运行。"
         case LinuxAcceleration.optimized:
             // [T-opt-decouple] This footer used to advertise the request-side
             // optimisation set (byte-stable prefix, 1h tools TTL, batched image
@@ -952,7 +965,7 @@ struct DeviceShellConsoleView: View {
             Divider()
             HStack(spacing: 8) {
                 Text("$").font(.system(.body, design: .monospaced)).foregroundColor(.secondary)
-                TextField("Command", text: $command, onCommit: run)
+                TextField(AppLocalized("Command"), text: $command, onCommit: run)
                     .font(.system(.body, design: .monospaced))
                     .autocorrectionDisabled(true)
                     .textInputAutocapitalization(.never)
@@ -963,26 +976,26 @@ struct DeviceShellConsoleView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .navigationTitle("Device Terminal")
+        .navigationTitle(AppLocalized("Device Terminal"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             let shell = await Task.detached(priority: .utility) { DeviceShellExecutor.shellPath }.value
             guard !Task.isCancelled else { return }
             resolvedShell = shell
         }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Clear") { transcript = "" } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(AppLocalized("Clear")) { transcript = "" } } }
     }
 
     private var header: String {
         guard environmentObserver.info.supportsDeviceShell else {
             return DeviceEnvironmentInfo.isDetectionComplete
-                ? "No jailbreak or TrollStore device shell was detected."
-                : "Detecting the device environment…"
+                ? "未检测到越狱或 TrollStore 设备终端。"
+                : "正在检测设备运行环境…"
         }
         let note = environmentObserver.info.isSandboxed
-            ? "\n\nThis install is still sandboxed; protected device paths may be unavailable."
+            ? "\n\n当前安装仍处于沙盒中，受保护的设备路径可能无法访问。"
             : ""
-        return "Device shell: \(resolvedShell ?? "…")" + note
+        return "设备终端：\(resolvedShell ?? "…")" + note
     }
 
     private func run() {
@@ -999,7 +1012,7 @@ struct DeviceShellConsoleView: View {
         command = ""
         running = true
         transcript += (transcript.isEmpty ? "" : "\n") + "$ " + line + "\n"
-        let root = UserDefaults.standard.string(forKey: "terminal.privilege") == "systemRoot"
+        let root = DeviceRootExecution.isEnabled
         let directory = DeviceShellExecutor.workingDirectory
         ModKitNativeShell.execute(line, directory: directory, root: root, timeout: 120) { result in
             let output = [result["stdout"] as? String ?? "", result["stderr"] as? String ?? "", result["error"] as? String ?? ""]
@@ -1039,7 +1052,7 @@ struct SystemChangesView: View {
             if let message { Section { Text(message).font(.footnote) } }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("System Changes")
+        .navigationTitle(AppLocalized("System Changes"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { reload() }
         .confirmationDialog(AppLocalized("Restore this file?"),

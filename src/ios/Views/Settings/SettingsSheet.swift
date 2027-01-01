@@ -28,10 +28,19 @@ enum SettingsDestination: Hashable {
     case skills
     // [T-ios-assistant-header-open-soul]
     case soul
+    case persona
+    case hostAccess
+    case analysis
     // [T-tools-master-switch]
     case tools
     case terminalSettings
     case deviceTerminal
+    case deviceStatus
+    case marketplace
+    case gitWorkspace
+    case packages
+    case deviceFiles
+    case systemChanges
     case modelOptimization
     case memory
     case storage
@@ -69,37 +78,34 @@ struct SettingsSheet: View {
             List {
                 Section {
                     NavigationLink(value: SettingsDestination.providers) {
-                        if #available(iOS 26, *) {
-                            Label("Manage Providers", systemImage: "key.circle.fill")
-                        } else {
-                            Label("Manage Providers", systemImage: "lock.circle.fill")
-                        }
+                        settingsRow("Manage Providers", symbol: "key.circle.fill", color: .orange)
                     }
                     .accessibilityIdentifier("settings.row.providers")
 
                     NavigationLink(value: SettingsDestination.relay) {
-                        Label("中转站与额度", systemImage: "creditcard")
+                        settingsRow("中转站与额度", symbol: "creditcard", color: .green)
                     }
                     .accessibilityIdentifier("settings.row.relay")
+
                     NavigationLink(value: SettingsDestination.modelGroups) {
-                        Label("Model Groups", systemImage: "gearshape.circle.fill")
+                        settingsRow("Model Groups", symbol: "gearshape.circle.fill", color: .indigo)
                     }
                     .accessibilityIdentifier("settings.row.modelGroups")
 
                     NavigationLink(value: SettingsDestination.usage) {
-                        Label("Token Usage", systemImage: "chart.line.uptrend.xyaxis.circle.fill")
+                        settingsRow("Token Usage", symbol: "chart.line.uptrend.xyaxis.circle.fill", color: .blue)
                     }
                     .accessibilityIdentifier("settings.row.usage")
                 } header: {
-                    Text("LLM Providers")
+                    Text(AppLocalized("LLM Providers"))
                 } footer: {
-                    Text("Configure which models the agent uses, manage API keys & OAuth for each provider, and create model groups for fallback or load balancing.")
+                    Text("配置 AI 服务商、模型分组、API 密钥和 OAuth；模型分组可用于故障回退或负载均衡。")
                 }
 
-                Section("Appearance") {
+                Section("外观") {
                     NavigationLink(value: SettingsDestination.appearance) {
                         Label {
-                            Text("Appearance")
+                            Text(AppLocalized("Appearance"))
                         } icon: {
                             Image(systemName: "paintbrush.fill")
                                 .font(.system(size: 9))
@@ -111,7 +117,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.appearance")
                 }
 
-                Section("Agent Runtime") {
+                Section("Agent 运行时") {
                     // [T-tools-granular-switches] First row: per-tool switches.
                     NavigationLink(value: SettingsDestination.tools) {
                         Label {
@@ -148,7 +154,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.helpers")
                     NavigationLink(value: SettingsDestination.skills) {
                         Label {
-                            Text("Skills")
+                            Text(AppLocalized("Skills"))
                         } icon: {
                             Image(systemName: "puzzlepiece.extension")
                                 .font(.system(size: 9))
@@ -160,7 +166,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.skills")
                     NavigationLink(value: SettingsDestination.soul) {
                         Label {
-                            Text("Soul")
+                            Text(AppLocalized("Soul"))
                         } icon: {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 11))
@@ -170,9 +176,7 @@ struct SettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.row.soul")
-                    NavigationLink {
-                        ModKitPersonaView()
-                    } label: {
+                    NavigationLink(value: SettingsDestination.persona) {
                         Label {
                             Text("思维")
                         } icon: {
@@ -186,7 +190,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.persona")
                     NavigationLink(value: SettingsDestination.memory) {
                         Label {
-                            Text("Memory")
+                            Text(AppLocalized("Memory"))
                         } icon: {
                             Image(systemName: "brain.head.profile")
                                 .font(.system(size: 9))
@@ -198,7 +202,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.memory")
                     NavigationLink(value: SettingsDestination.mcpIntegrations) {
                         Label {
-                            Text("MCP Integrations")
+                            Text(AppLocalized("MCP Integrations"))
                         } icon: {
                             Image(systemName: "square.stack.3d.up")
                                 .font(.system(size: 9))
@@ -209,12 +213,12 @@ struct SettingsSheet: View {
                     }
                     .accessibilityIdentifier("settings.row.mcpIntegrations")
                     NavigationLink(value: SettingsDestination.github) {
-                        Label("GitHub 连接", systemImage: "chevron.left.forwardslash.chevron.right")
+                        settingsRow("GitHub 连接", symbol: "chevron.left.forwardslash.chevron.right", color: .black)
                     }
                     .accessibilityIdentifier("settings.row.github")
                     NavigationLink(value: SettingsDestination.environments) {
                         Label {
-                            Text("Environment Variables")
+                            Text(AppLocalized("Environment Variables"))
                         } icon: {
                             Image(systemName: "terminal")
                                 .font(.system(size: 9))
@@ -227,28 +231,20 @@ struct SettingsSheet: View {
                 }
 
                 Section("扩展功能") {
-                    NavigationLink {
-                        MMKHostAccessSettingsView(manager: ModKitRuntime.host)
-                    } label: {
-                        Label("宿主访问", systemImage: "folder.badge.gearshape")
+                    NavigationLink(value: SettingsDestination.hostAccess) {
+                        settingsRow("宿主访问", symbol: "folder.badge.gearshape", color: .teal)
                     }
                     .accessibilityIdentifier("settings.row.hostAccess")
-                    NavigationLink {
-                        MMKAnalysisSettingsView(
-                            settings: ModKitRuntime.analysis,
-                            probe: { try await ModKitRuntime.probeAnalysisTools() },
-                            targets: { AnyView(MMKTargetAppsView(catalog: ModKitInstalledCatalog(), delivery: ModKitRuntime.analysisDelivery)) }
-                        )
-                    } label: {
-                        Label("逆向分析与目标 App", systemImage: "doc.text.magnifyingglass")
+                    NavigationLink(value: SettingsDestination.analysis) {
+                        settingsRow("逆向分析与目标 App", symbol: "doc.text.magnifyingglass", color: .purple)
                     }
                     .accessibilityIdentifier("settings.row.analysis")
                 }
 
-                Section("Storage") {
+                Section("存储") {
                     NavigationLink(value: SettingsDestination.storage) {
                         Label {
-                            Text("Storage")
+                            Text(AppLocalized("Storage"))
                         } icon: {
                             Image(systemName: "archivebox")
                                 .font(.system(size: 9))
@@ -260,7 +256,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.storage")
                     NavigationLink(value: SettingsDestination.sharedFolders) {
                         Label {
-                            Text("Shared Folders")
+                            Text(AppLocalized("Shared Folders"))
                         } icon: {
                             Image(systemName: "folder.fill.badge.person.crop")
                                 .font(.system(size: 9))
@@ -275,7 +271,7 @@ struct SettingsSheet: View {
                             // [FIX-261024-07] Red dot while a mount needs its
                             // folder re-selected (new device / restored backup).
                             HStack {
-                                Text("Mount External Folders")
+                                Text(AppLocalized("Mount External Folders"))
                                 Spacer()
                                 MountReauthorizationDot()
                             }
@@ -291,7 +287,7 @@ struct SettingsSheet: View {
                     if #available(iOS 17.0, *) {
                         NavigationLink(value: SettingsDestination.cloudSync) {
                             Label {
-                                Text("iCloud Sync")
+                                Text(AppLocalized("iCloud Sync"))
                             } icon: {
                                 Image(systemName: "icloud")
                                     .font(.system(size: 9))
@@ -307,7 +303,7 @@ struct SettingsSheet: View {
                             // Not just "Backup": this screen is both halves of
                             // the feature, and on a new device restore is the
                             // only one the user is looking for.
-                            Text("Backup & Restore")
+                            Text(AppLocalized("Backup & Restore"))
                         } icon: {
                             // arrow.triangle.2.circlepath reads as a round trip
                             // rather than a one-way export.
@@ -321,7 +317,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.backup")
                 }
 
-                Section("Network") {
+                Section("网络") {
                     NavigationLink(value: SettingsDestination.network) {
                         settingsRow("Network Routing", symbol: "network", color: .indigo)
                     }
@@ -342,10 +338,10 @@ struct SettingsSheet: View {
                     LocalDiscoveryToggle()
                 }
 
-                Section("Permissions") {
+                Section("权限") {
                     NavigationLink(value: SettingsDestination.permissions) {
                         Label {
-                            Text("Permissions")
+                            Text(AppLocalized("Permissions"))
                         } icon: {
                             Image(systemName: "lock.shield")
                                 .font(.system(size: 9))
@@ -358,7 +354,7 @@ struct SettingsSheet: View {
                     if BiometricAuth.isAvailable {
                         NavigationLink(value: SettingsDestination.biometric) {
                             Label {
-                                Text("\(BiometricAuth.biometryDisplayName) Protection")
+                                Text("\(BiometricAuth.biometryDisplayName) 保护")
                             } icon: {
                                 // Match SF Symbol to the device's actual sensor — Touch ID
                                 // devices showed a Face ID glyph here before.
@@ -373,10 +369,10 @@ struct SettingsSheet: View {
                     }
                 }
 
-                Section("Logs") {
+                Section("日志") {
                     NavigationLink(value: SettingsDestination.logs) {
                         Label {
-                            Text("Logs")
+                            Text(AppLocalized("Logs"))
                         } icon: {
                             Image(systemName: "doc.text")
                                 .font(.system(size: 9))
@@ -388,10 +384,10 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.logs")
                 }
 
-                Section("About") {
+                Section("关于") {
                     NavigationLink(value: SettingsDestination.about) {
                         Label {
-                            Text("About Minis")
+                            Text(AppLocalized("About Minis"))
                         } icon: {
                             Image(systemName: "info")
                                 .font(.system(size: 9))
@@ -403,7 +399,7 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.row.about")
                     Link(destination: URL(string: "https://openminis.github.io/privacy-policy.html")!) {
                         Label {
-                            Text("Privacy Policy")
+                            Text(AppLocalized("Privacy Policy"))
                         } icon: {
                             Image(systemName: "hand.raised")
                                 .font(.system(size: 9))
@@ -416,7 +412,7 @@ struct SettingsSheet: View {
                         showFeedbackDialog = true
                     } label: {
                         Label {
-                            Text("Feedback")
+                            Text(AppLocalized("Feedback"))
                         } icon: {
                             Image(systemName: "bubble.left.and.bubble.right.fill")
                                 .font(.system(size: 9))
@@ -426,27 +422,27 @@ struct SettingsSheet: View {
                         }
                     }
                     .foregroundStyle(.primary)
-                    .confirmationDialog("Feedback", isPresented: $showFeedbackDialog, titleVisibility: .visible) {
-                        Button("Report a Bug (GitHub)") {
+                    .confirmationDialog("反馈问题", isPresented: $showFeedbackDialog, titleVisibility: .visible) {
+                        Button("报告 GitHub 问题") {
                             if let url = Self.makeBugReportURL() { UIApplication.shared.open(url) }
                         }
-                        Button("Feedback (Telegram)") {
+                        Button("Telegram 反馈") {
                             if let url = URL(string: "https://t.me/+2NzhOJuzRyI1YmM1") { UIApplication.shared.open(url) }
                         }
-                        Button("Feedback (Email)") {
+                        Button("邮件反馈") {
                             if let url = Self.makeFeedbackEmailURL() { UIApplication.shared.open(url) }
                         }
-                        Button("Cancel", role: .cancel) {}
+                        Button("取消", role: .cancel) {}
                     }
                 }
 
             }
             .accessibilityIdentifier("settings.root")
-            .navigationTitle("Settings")
+            .navigationTitle(AppLocalized("Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(AppLocalized("Done")) { dismiss() }
                 }
             }
             .navigationDestination(for: SettingsDestination.self) { dest in
@@ -477,12 +473,34 @@ struct SettingsSheet: View {
                     SkillsManagementView()
                 case .soul:
                     SoulSettingsView()
+                case .persona:
+                    ModKitPersonaView()
+                case .hostAccess:
+                    MMKHostAccessSettingsView(manager: ModKitRuntime.host)
+                case .analysis:
+                    MMKAnalysisSettingsView(
+                        settings: ModKitRuntime.analysis,
+                        probe: { try await ModKitRuntime.probeAnalysisTools() },
+                        targets: { AnyView(MMKTargetAppsView(catalog: ModKitInstalledCatalog(), delivery: ModKitRuntime.analysisDelivery)) }
+                    )
                 case .tools:
                     ToolsSettingsView()
                 case .terminalSettings:
                     MMKTerminalSettingsView(settings: ModKitRuntime.terminal)
                 case .deviceTerminal:
                     DeviceShellConsoleView()
+                case .deviceStatus:
+                    DeviceStatusView()
+                case .marketplace:
+                    MarketplaceView()
+                case .gitWorkspace:
+                    GitWorkspaceView(embedsNavigation: false)
+                case .packages:
+                    DevicePackagesView()
+                case .deviceFiles:
+                    FileBrowserView.deviceRoot()
+                case .systemChanges:
+                    SystemChangesView()
                 case .modelOptimization:
                     ModelOptimizationSettingsView()
                 case .memory:
@@ -580,9 +598,9 @@ struct SettingsSheet: View {
 
     /// A settings row: a title and a white symbol in a coloured circle, like
     /// every other row on this page.
-    private func settingsRow(_ title: LocalizedStringKey, symbol: String, color: Color) -> some View {
+    private func settingsRow(_ title: String, symbol: String, color: Color) -> some View {
         Label {
-            Text(title)
+            Text(AppLocalized(String.LocalizationValue(title)))
         } icon: {
             Image(systemName: symbol)
                 .font(.system(size: 9))

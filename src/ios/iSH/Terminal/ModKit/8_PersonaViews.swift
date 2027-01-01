@@ -54,10 +54,8 @@ import SwiftUI
                         Button("删除", role: .destructive) { remove(item) }
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button("复制") {
-                            var copy = item; copy.id = UUID().uuidString; copy.name += "（副本）"
-                            copy.builtin = false; copy.enabled = false
-                            editing = MMKPersonaEditRequest(value: copy)
+                        Button("编辑") {
+                            editing = MMKPersonaEditRequest(value: item)
                         }.tint(.blue)
                     }
                 }

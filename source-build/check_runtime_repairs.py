@@ -26,8 +26,9 @@ assert settings.count('MMKHostAccessSettingsView(') == 1
 assert settings.count('MMKAnalysisSettingsView(') == 1
 assert 'captureProxy' not in settings
 
-assert "jitSelfMapAvailable" in tools
+assert "ProJITCanExecute" in tools
 assert "jitDebuggerAttached" in tools
+assert "jitRegionInstalled" in tools
 
 for folder in [ios, modkit / "features"]:
     for source in folder.rglob("*.swift"):
@@ -95,16 +96,23 @@ assert "case artifacts" in settings or "case artifacts" in (ios / "Views/Content
 # The Pro runtime section routes every screenshot destination to a real view.
 for label, destination in [
     ("Device Terminal", "SettingsDestination.deviceTerminal"),
-    ("Device Status", "DeviceStatusView()"),
-    ("Marketplace", "MarketplaceView()"),
-    ("Git Workspace", "GitWorkspaceView(embedsNavigation: false)"),
-    ("Packages", "DevicePackagesView()"),
-    ("Device Files", "FileBrowserView.deviceRoot()"),
-    ("System Changes", "SystemChangesView()"),
+    ("Device Status", "SettingsDestination.deviceStatus"),
+    ("Marketplace", "SettingsDestination.marketplace"),
+    ("Git Workspace", "SettingsDestination.gitWorkspace"),
+    ("Packages", "SettingsDestination.packages"),
+    ("Device Files", "SettingsDestination.deviceFiles"),
+    ("System Changes", "SettingsDestination.systemChanges"),
 ]:
     assert label in tools and destination in tools, (label, destination)
 assert "struct DeviceShellConsoleView" in tools
 assert "struct SystemChangesView" in tools
+assert "case deviceTerminal" in settings and "DeviceShellConsoleView()" in settings
+assert "case deviceStatus" in settings and "DeviceStatusView()" in settings
+assert "case marketplace" in settings and "MarketplaceView()" in settings
+assert "case gitWorkspace" in settings and "GitWorkspaceView(embedsNavigation: false)" in settings
+assert "case packages" in settings and "DevicePackagesView()" in settings
+assert "case deviceFiles" in settings and "FileBrowserView.deviceRoot()" in settings
+assert "case systemChanges" in settings and "SystemChangesView()" in settings
 assert "SystemWriteBackupEntry" in (ios / "Agent/Chat/AIChatViewModel+FileTools.swift").read_text()
 assert "static func deviceRoot()" in (ios / "Views/Rootfs/FileBrowserView.swift").read_text()
 assert "var isSandboxed: Bool" in (ios / "Agent/Chat/AIChatViewModel+ISHCommand.swift").read_text()
@@ -122,16 +130,18 @@ permission_manager = (ios / "Agent/Offload/OffloadPermissionManager.swift").read
 assert "final class PermissionDeviceCapabilities" in permission_manager
 assert "FileManager.default" in permission_manager
 assert "isJailbroken" in permission_manager
-assert "euid == 0" in permission_manager
+assert "DeviceRootExecution.probe()" in permission_manager
+assert "jitAvailable" in permission_manager
 assert "host.permission(for: accessPath)" in permission_manager
 assert 'host.permission(for: "/")' in permission_manager
 assert "inspectCurrentProcessEntitlements" in permission_manager
 permission_view = (ios / "Views/Settings/OffloadPermissionSettingsView.swift").read_text()
 assert "filter { $0.showInSettings && $0.category == .privacy }" in permission_view
-assert "device.fullDiskAccessPermission == .readWrite" in permission_view
+assert 'Toggle("以 Root 身份运行设备命令"' in permission_view
+assert "signatureEntitlementSummary" in permission_view
 assert '"Read-only"' not in permission_view
 settings = (ios / "Views/Settings/SettingsSheet.swift").read_text()
-assert 'Text("Soul")' in settings and 'Text("思维")' in settings
+assert 'AppLocalized("Soul")' in settings and 'Text("思维")' in settings
 assert settings.count('Image(systemName: "sparkles")') == 1
 assert 'Image(systemName: "lightbulb.fill")' in settings
 assert "enum SettingsDestination: Hashable" in settings
@@ -140,7 +150,9 @@ assert "MMKTerminalSettingsView(settings: ModKitRuntime.terminal)" in settings
 assert "struct DeviceShellConsoleView" in tools
 tools = (ios / "Views/Settings/ToolsSettingsView.swift").read_text()
 assert "await refreshJITState()" in tools
+assert "ProJITCanExecute()" in tools
 assert "Task.detached(priority: .utility) { DeviceShellExecutor.shellPath }" in tools
+assert "DeviceRootExecution.isEnabled" in tools
 gate = ios / "iSH/Terminal/ModKit/ModKitContextGate.swift"
 assert not gate.exists()
 for f in [dest / "ModKitAnalysisRuntime.swift", modkit / "features/05-reverse-toolchain/src/ReverseTools.swift", modkit / "toolchain/setup_rootfs.sh"]:

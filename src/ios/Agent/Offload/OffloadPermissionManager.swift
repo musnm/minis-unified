@@ -1548,6 +1548,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
     @Published private(set) var systemFileReadAvailable = false
     @Published private(set) var systemFileWriteAvailable = false
     @Published private(set) var rootExecutionAvailable = false
+    @Published private(set) var jitAvailable: Bool?
     @Published private(set) var jitRegionInstalled = false
     @Published private(set) var jitDebuggerAttached = false
     @Published private(set) var lastProbe: Date?
@@ -1624,6 +1625,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
             systemFileReadAvailable = false
             systemFileWriteAvailable = false
             rootExecutionAvailable = false
+            jitAvailable = nil
             jitRegionInstalled = false
             jitDebuggerAttached = false
             signatureEntitlements = [:]
@@ -1631,16 +1633,18 @@ final class PermissionDeviceCapabilities: ObservableObject {
             return
         }
 
-        let euid = geteuid()
         probeTask = Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .utility) {
-                (Self.inspect(environment: environment, root: root, permission: pathPermission),
-                 Self.inspectCurrentProcessEntitlements())
+                let capability = Self.inspect(environment: environment, root: root, permission: pathPermission)
+                let entitlements = Self.inspectCurrentProcessEntitlements()
+                let rootAvailable = DeviceRootExecution.probe()
+                return (capability, entitlements, rootAvailable)
             }.value
             guard let self, !Task.isCancelled, self.probeGeneration == generation else { return }
             self.systemFileReadAvailable = result.0.readable
             self.systemFileWriteAvailable = result.0.writable
-            self.rootExecutionAvailable = euid == 0
+            self.rootExecutionAvailable = result.2
+            self.jitAvailable = result.0.jitAvailable
             self.jitRegionInstalled = result.0.jitInstalled
             self.jitDebuggerAttached = result.0.debuggerAttached
             self.signatureEntitlements = result.1
@@ -1650,29 +1654,41 @@ final class PermissionDeviceCapabilities: ObservableObject {
 
     nonisolated private static func inspect(environment: DeviceEnvironmentInfo, root: String?,
                                             permission: MMKHostMountPermission?) -> (
-        readable: Bool, writable: Bool, jitInstalled: Bool, debuggerAttached: Bool
+        readable: Bool, writable: Bool, jitAvailable: Bool, jitInstalled: Bool, debuggerAttached: Bool
     ) {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return (false, false, false, false) }
-        let path = root ?? "/"
-        var isDirectory: ObjCBool = false
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return (false, false, false, false, false) }
+        let fileManager = FileManager.default
+        let readProbes = [
+            "/private/var/mobile/Library",
+            "/private/var/containers/Bundle/Application",
+            "/private/var/mobile"
+        ]
         let readable = environment.supportsDeviceShell
-            && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
-            && isDirectory.boolValue
-            && (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
+            && readProbes.contains { (try? fileManager.contentsOfDirectory(atPath: $0)) != nil }
+
+        var writeProbes: [String] = []
+        if let root, root != "/" {
+            writeProbes.append(root + "/tmp")
+            writeProbes.append(root + "/var/mobile")
+        }
+        writeProbes.append(contentsOf: ["/var/tmp", "/var/mobile"])
         var writable = false
-        if permission == .readWrite, readable {
-            let testDirectory = path == "/" ? "/tmp" : path
-            let testURL = URL(fileURLWithPath: testDirectory)
-                .appendingPathComponent(".minis-capability-" + UUID().uuidString)
-            do {
-                try Data([0x4d, 0x49, 0x4e, 0x49, 0x53]).write(to: testURL, options: .atomic)
-                writable = (try? Data(contentsOf: testURL)) != nil
-                try? FileManager.default.removeItem(at: testURL)
-            } catch {
-                try? FileManager.default.removeItem(at: testURL)
+        if readable {
+            for directory in writeProbes {
+                var isDirectory: ObjCBool = false
+                guard fileManager.fileExists(atPath: directory, isDirectory: &isDirectory),
+                      isDirectory.boolValue else { continue }
+                let path = URL(fileURLWithPath: directory)
+                    .appendingPathComponent(".minis-capability-" + UUID().uuidString).path
+                if fileManager.createFile(atPath: path, contents: Data("MINIS".utf8)) {
+                    writable = (try? Data(contentsOf: URL(fileURLWithPath: path))) != nil
+                    try? fileManager.removeItem(atPath: path)
+                    if writable { break }
+                }
             }
         }
-        return (readable, writable, ISHKernel.jitRegionInstalled(), ISHKernel.jitDebuggerAttached())
+        let jitAvailable = ISHKernel.jitDebuggerAttached() || ISHKernel.jitSelfMapAvailable()
+        return (readable, writable, jitAvailable, ISHKernel.jitRegionInstalled(), ISHKernel.jitDebuggerAttached())
     }
 
     /// Query entitlements from the currently running app process, not from a
@@ -1718,23 +1734,36 @@ final class PermissionDeviceCapabilities: ObservableObject {
         return result
     }
 
-    var jitEnabled: Bool { jitRegionInstalled }
+    var jitEnabled: Bool { LinuxAcceleration.isJIT && jitAvailable == true }
+
+    var jitCapabilityStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        if jitEnabled { return "已启用" }
+        if jitAvailable == true { return "可用" }
+        return "不可用"
+    }
 
     var systemFileAccessStatus: String {
         guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        guard let hostAccessPermission else { return "宿主未授权" }
-        switch hostAccessPermission {
-        case .readOnly:
-            return systemFileReadAvailable ? "只读授权" : "只读已授权，当前进程无法读取该位置"
-        case .readWrite:
-            if systemFileWriteAvailable { return "读写授权" }
-            return systemFileReadAvailable ? "已授权读写，但当前进程无法写入该位置" : "已授权读写，但当前进程无法访问该位置"
-        }
+        if systemFileReadAvailable && systemFileWriteAvailable { return "读写可用" }
+        if systemFileReadAvailable { return "只读可用" }
+        return "不可用"
     }
 
     var rootExecutionStatus: String {
         guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        return rootExecutionAvailable ? "已验证（当前进程 UID 0）" : "当前进程不是 root"
+        return rootExecutionAvailable ? "Root persona 可用" : "不可用"
+    }
+
+    var signatureEntitlementSummary: String {
+        let pairs = [
+            ("no-sandbox", "com.apple.private.security.no-sandbox"),
+            ("platform-application", "platform-application"),
+            ("persona-mgmt", "com.apple.private.persona-mgmt")
+        ]
+        return pairs.map { key, entitlement in
+            "\(key)：\(signatureEntitlements[entitlement] ?? "未查询")"
+        }.joined(separator: "\n")
     }
 
     var signatureStatus: String {

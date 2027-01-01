@@ -858,6 +858,113 @@ final class DeviceShellCallbackBox: @unchecked Sendable {
 /// a hard timeout, and a process-group kill so a shell that spawns children
 /// cannot outlive it — because the two routes are interchangeable from the
 /// tool's point of view.
+// MARK: - [T-device-root] Root execution through the persona spawn SPI
+
+/// The single root capability used by device commands and the Permissions page.
+/// The probe starts this executable with the persona uid/gid 0 and asks the
+/// image constructor to exit before the app is initialized. A cached result
+/// keeps opening Settings and running successive commands cheap.
+enum DeviceRootExecution {
+    static let enabledKey = "agent.device.runAsRoot"
+
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cachedAvailability: Bool?
+
+    static var availability: Bool? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedAvailability
+    }
+
+    static var shouldSpawnAsRoot: Bool {
+        guard isEnabled else { return false }
+        if let cached = availability { return cached }
+        return probe()
+    }
+
+    private typealias PersonaFn = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, uid_t, UInt32) -> Int32
+    private typealias PersonaIDFn = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, uid_t) -> Int32
+
+    private static let personaOverride: UInt32 = 1
+    private static let personaID: uid_t = 99
+
+    private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
+        guard let handle = UnsafeMutableRawPointer(bitPattern: -2) else { return nil }
+        return dlsym(handle, name)
+    }
+
+    @discardableResult
+    static func applyRootPersona(_ attr: inout posix_spawnattr_t?) -> Bool {
+        guard let setPersona = symbol("posix_spawnattr_set_persona_np"),
+              let setUID = symbol("posix_spawnattr_set_persona_uid_np"),
+              let setGID = symbol("posix_spawnattr_set_persona_gid_np") else {
+            return false
+        }
+        let persona = unsafeBitCast(setPersona, to: PersonaFn.self)
+        let uid = unsafeBitCast(setUID, to: PersonaIDFn.self)
+        let gid = unsafeBitCast(setGID, to: PersonaIDFn.self)
+        return withUnsafeMutablePointer(to: &attr) { pointer in
+            persona(pointer, personaID, personaOverride) == 0
+                && uid(pointer, 0) == 0
+                && gid(pointer, 0) == 0
+        }
+    }
+
+    @discardableResult
+    static func probe() -> Bool {
+        let result = runProbe()
+        lock.lock()
+        cachedAvailability = result
+        lock.unlock()
+        logger.info("[DeviceShell] root execution \(result ? "available" : "unavailable")")
+        return result
+    }
+
+    private static func runProbe() -> Bool {
+        guard DeviceEnvironmentInfo.shared.supportsDeviceShell,
+              let executable = Bundle.main.executablePath else { return false }
+
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        guard applyRootPersona(&attr) else { return false }
+
+        let strings: [String] = [executable, "--minis-root-probe"]
+        var argv: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
+        argv.append(nil)
+        defer { for pointer in argv { free(pointer) } }
+
+        var pid = pid_t(0)
+        let spawnResult: Int32 = argv.withUnsafeMutableBufferPointer { buffer in
+            posix_spawn(&pid, executable, nil, &attr, buffer.baseAddress, nil)
+        }
+        guard spawnResult == 0, pid > 0 else { return false }
+
+        let deadline = Date().addingTimeInterval(5)
+        var status: Int32 = 0
+        while true {
+            let waited = waitpid(pid, &status, WNOHANG)
+            if waited == pid { break }
+            if waited < 0 && errno != EINTR { return false }
+            if Date() >= deadline {
+                kill(pid, SIGKILL)
+                _ = waitpid(pid, &status, 0)
+                return false
+            }
+            usleep(20_000)
+        }
+
+        // WIFEXITED/WEXITSTATUS are C macros that are not consistently imported.
+        let exited = (status & 0x7f) == 0
+        let code = (status >> 8) & 0xff
+        return exited && code == 0
+    }
+}
+
 enum DeviceShellExecutor {
 
     /// Jailbreak prefixes first so /var/jb/usr/bin tools win over the handful of
@@ -977,6 +1084,15 @@ enum DeviceShellExecutor {
         posix_spawnattr_init(&attr)
         posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
         posix_spawnattr_setpgroup(&attr, 0)
+        if DeviceRootExecution.shouldSpawnAsRoot,
+           !DeviceRootExecution.applyRootPersona(&attr) {
+            posix_spawn_file_actions_destroy(&fileActions)
+            posix_spawnattr_destroy(&attr)
+            _ = close(readFD)
+            _ = close(writeFD)
+            return Result(output: "Error: device Root persona is unavailable or was rejected by the system.",
+                          exitCode: -1, timedOut: false)
+        }
 
         defer {
             posix_spawn_file_actions_destroy(&fileActions)

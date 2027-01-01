@@ -15,32 +15,33 @@ struct OffloadPermissionSettingsView: View {
     @ObservedObject private var device = PermissionDeviceCapabilities.shared
     @State private var showClearCorrectionConfirm = false
     @State private var correctionDataCleared = false
+    @AppStorage(DeviceRootExecution.enabledKey) private var runAsRoot = true
 
     var body: some View {
         PermissionsList {
             // iOS background keep-alive; the Mac keeps running in the background.
             #if os(iOS)
-            Section("Background") {
+            Section("后台") {
                 NavigationLink {
                     EnhancedBackgroundSettingsView()
                 } label: {
-                    Label("Background", systemImage: "location.circle.fill")
+                    Label("后台", systemImage: "location.circle.fill")
                 }
             }
             #endif
 
             Section {
-                Toggle("Allow minis-config", isOn: $configGate.enabled)
+                Toggle("允许 minis-config", isOn: $configGate.enabled)
             } header: {
-                Text("Configuration Tool")
+                Text("配置工具")
             } footer: {
-                Text("When disabled, the agent cannot read or modify any settings via minis-config. The change history at Logs → Config Changes remains accessible. The agent will receive a permission_denied error and can guide you via deep links instead.")
+                Text("关闭后，Agent 不能通过 minis-config 读取或修改设置；日志中的配置变更记录仍可查看。Agent 会收到 permission_denied，并可通过深层链接引导你手动操作。")
             }
 
             approvalModeSection
             actionCategorySection
 
-            Section("Apple Commands") {
+            Section("Apple 命令") {
                 ForEach(settingsCommands, id: \.name) { cmd in
                     CommandPermissionRow(command: cmd)
                 }
@@ -58,9 +59,9 @@ struct OffloadPermissionSettingsView: View {
                           systemImage: "trash")
                 }
             } header: {
-                Text("Voice Correction Learning")
+                Text("语音纠错学习")
             } footer: {
-                Text("When enabled, your manual fixes to voice transcripts (original → corrected pairs), accepted/rejected AI corrections, and frequently typed terms are stored in a local on-device database to make future voice corrections smarter. Nothing is uploaded. Default is off; existing data stays until you clear it.")
+                Text("开启后，你手动修正的语音转写、接受或拒绝的 AI 修正，以及常用词会保存在设备本地数据库，用于改进后续语音纠错。数据不会上传；默认关闭，已有数据会保留到你主动清除。")
             }
             .confirmationDialog(
                 AppLocalized("Clear all collected voice correction data?",
@@ -96,7 +97,7 @@ struct OffloadPermissionSettingsView: View {
                 deviceCapabilitiesSection
             }
         }
-        .navigationTitle("Permissions")
+        .navigationTitle("权限")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -172,24 +173,24 @@ struct OffloadPermissionSettingsView: View {
 
     private var deviceCapabilitiesSection: some View {
         Section {
-            ForEach(device.hostGrantRows, id: \.key) { row in
-                capabilityRow(row.title, value: row.permission)
+            capabilityRow("JIT 加速", value: device.jitCapabilityStatus)
+            capabilityRow("系统文件访问", value: device.systemFileReadAvailable
+                          ? (device.systemFileWriteAvailable ? "可读写" : "只读")
+                          : "不可用")
+            capabilityRow("Root 执行", value: device.rootExecutionAvailable
+                          ? (runAsRoot ? "已开启" : "已关闭")
+                          : "不可用")
+            capabilityRow("签名权限声明", value: device.signatureEntitlementSummary)
+            if device.rootExecutionAvailable {
+                Toggle("以 Root 身份运行设备命令", isOn: $runAsRoot)
             }
-            capabilityRow("JIT 区域", value: device.jitEnabled ? "已安装" : "未安装")
-            capabilityRow("JIT 调试器", value: device.jitDebuggerAttached ? "已附加" : "未检测到")
-            capabilityRow("整个文件系统宿主授权", value: device.fullDiskAccessPermission == .readWrite ? "读写授权" : device.fullDiskAccessPermission == .readOnly ? "只读授权" : "未授权")
-            capabilityRow("当前探测路径", value: device.systemFileAccessStatus)
-            capabilityRow("越狱/系统文件实际读取", value: device.systemFileReadAvailable ? "可读" : "不可用")
-            capabilityRow("越狱/系统文件实际写入", value: device.systemFileWriteAvailable ? "可写" : "不可用")
-            capabilityRow("Root 执行身份", value: device.rootExecutionStatus)
-            capabilityRow("当前进程签名声明", value: device.signatureStatus)
             Button { device.probe() } label: {
                 Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
             }
         } header: {
-            Text(AppLocalized("Device Capabilities"))
+            Text("设备能力")
         } footer: {
-            Text("宿主访问授权来自“宿主访问”页；系统实际读写能力与进程签名声明分别探测。签名声明存在不代表 iOS 已允许操作，也不代表目标路径可访问。")
+            Text("这里显示当前进程实际探测到的能力。探测不会授予权限；系统文件读写仍受设备环境、签名和系统保护限制。开启后，设备命令会在 Root persona 可用时以 Root 身份启动。")
         }
     }
 
