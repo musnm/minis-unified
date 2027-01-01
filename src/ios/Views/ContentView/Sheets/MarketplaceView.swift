@@ -72,8 +72,8 @@ struct MarketplaceAnyKey: CodingKey {
     var stringValue: String
     var intValue: Int? { nil }
 
-    init(_ string: String) { stringValue = string; intValue = nil }
-    init?(stringValue: String) { self.stringValue = stringValue; intValue = nil }
+    init(_ string: String) { stringValue = string }
+    init?(stringValue: String) { self.stringValue = stringValue }
     init?(intValue: Int) { return nil }
 }
 
@@ -1574,3 +1574,18 @@ struct MarketplaceSkillDetailView: View {
     private func install() {
         guard !isInstalling else { return }
         isInstalling = true
+        let item = self.item
+        Task { @MainActor in
+            do {
+                _ = try await SkillStore.shared.commitGitHubImport(urlString: item.sourceURL,
+                                                                    content: item.content)
+                isInstalling = false
+                showInstalled = true
+            } catch {
+                isInstalling = false
+                errorMessage = error.localizedDescription
+                showError = true
+            }
+        }
+    }
+}
