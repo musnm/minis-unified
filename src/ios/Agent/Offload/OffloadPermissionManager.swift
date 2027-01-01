@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Darwin
 import SwiftUI
 
@@ -1536,6 +1537,7 @@ final class OffloadPermissionManager: ObservableObject {
 
 // MARK: - Device capabilities (Settings → Permissions → Section 4)
 
+@MainActor
 final class PermissionDeviceCapabilities: ObservableObject {
     static let shared = PermissionDeviceCapabilities()
 
