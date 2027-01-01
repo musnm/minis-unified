@@ -40,7 +40,7 @@ struct OffloadPermissionSettingsView: View {
             approvalModeSection
             actionCategorySection
 
-            Section("Privacy") {
+            Section("Apple Commands") {
                 ForEach(settingsCommands, id: \.name) { cmd in
                     CommandPermissionRow(command: cmd)
                 }
@@ -205,9 +205,11 @@ struct OffloadPermissionSettingsView: View {
     /// The Mac leaves out the commands it does not provide (HealthKit,
     /// HomeKit, Clipboard: PLATFORM_DIFFS M-1); on iOS every tool is listed.
     private var settingsCommands: [OffloadCommandInfo] {
+        // Keep every registered command visible. Media and system offloads are
+        // still unconditional in the permission manager, so their rows render
+        // a read-only "Always Allowed" state instead of disappearing.
         OffloadPermissionManager.allCommands.filter {
-            $0.showInSettings
-                && PlatformCapabilities.current.state(String($0.name.dropFirst("apple-".count))) != .unavailable
+            PlatformCapabilities.current.state(String($0.name.dropFirst("apple-".count))) != .unavailable
         }
     }
 }
@@ -237,14 +239,20 @@ private struct CommandPermissionRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("", selection: $level) {
-                ForEach(OffloadPermissionLevel.allCases, id: \.self) { lvl in
-                    Text(AppLocalized(String.LocalizationValue(lvl.displayName))).tag(lvl)
+            if command.category == .privacy {
+                Picker("", selection: $level) {
+                    ForEach(OffloadPermissionLevel.allCases, id: \.self) { lvl in
+                        Text(AppLocalized(String.LocalizationValue(lvl.displayName))).tag(lvl)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
-            .onChange(of: level) { newValue in
-                manager.setPermissionLevel(newValue, for: command.name)
+                .pickerStyle(.menu)
+                .onChange(of: level) { newValue in
+                    manager.setPermissionLevel(newValue, for: command.name)
+                }
+            } else {
+                Text(AppLocalized("Always Allowed"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
