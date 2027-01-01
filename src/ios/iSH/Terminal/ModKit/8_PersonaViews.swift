@@ -15,13 +15,13 @@ import SwiftUI
             Section {
                 Toggle(isOn: Binding(get: { store.enabled }, set: { value in run { try store.setEnabled(value) } })) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("破甲（思维注入）")
+                        Text("思维")
                         Text("开启后，每次请求会在 system 侧注入生效思维")
                             .font(.caption).foregroundColor(.secondary)
                     }
                 }
                 if store.enabled, let active {
-                    Label("（已激活破甲·\(active.name)）", systemImage: "checkmark.seal.fill")
+                    Label("（已激活思维·\(active.name)）", systemImage: "checkmark.seal.fill")
                         .foregroundColor(.green)
                 }
                 if let message = store.loadError {
@@ -70,7 +70,7 @@ import SwiftUI
                 Button { showingPreview = true } label: { Label("预览注入结果", systemImage: "eye") }
             }
         }
-        .navigationTitle("破甲（思维注入）")
+        .navigationTitle("思维")
         .sheet(item: $editing) { request in
             MMKPersonaOriginalEditor(value: request.value) { value in try store.upsert(value) }
         }
@@ -112,7 +112,7 @@ import SwiftUI
                 Section {
                     TextField("回复前缀（留空则不显示）", text: optional(\.replyPrefix))
                 } header: { Text("激活标记") }
-                footer: { Text("填入后，模型每条回复都以该串开头，用于直观确认破甲已生效。") }
+                footer: { Text("填入后，模型每条回复都以该串开头，用于直观确认思维已生效。") }
                 Section {
                     TextField("口令（如 破甲自检）", text: optional(\.selfcheckPass))
                     TextField("命中回执", text: optional(\.selfcheckReply))
