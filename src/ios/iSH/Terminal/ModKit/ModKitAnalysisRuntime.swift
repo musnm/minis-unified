@@ -41,7 +41,7 @@ extension ModKitRuntime {
         // Full `pdg` analysis is intentionally deferred until r2_execute; running
         // `aaa` against busybox here made the settings page appear frozen.
         let pdgVerificationCommand = "aaa;s entry0;pdg;q"
-        let command="for t in r2 nm objdump readelf strings file sqlite3 python3; do command -v $t >/dev/null 2>&1 && echo \"✓ $t\" || echo \"✗ $t 缺失\"; done; r2 -v 2>/dev/null | head -1; python3 -c 'import capstone; print(\"capstone\", capstone.__version__)' 2>/dev/null; echo \"pdg 延迟验证：\($pdgVerificationCommand)\""
+        let command="for t in r2 nm objdump readelf strings file sqlite3 python3; do command -v $t >/dev/null 2>&1 && echo \"✓ $t\" || echo \"✗ $t 缺失\"; done; r2 -v 2>/dev/null | head -1; python3 -c 'import capstone; print(\"capstone\", capstone.__version__)' 2>/dev/null; echo \"pdg 延迟验证：\(pdgVerificationCommand)\""
         let result = try await withTaskCancellationHandler {
             try await ISHExecutionCoordinator.shared.execute(
                 sessionId: sessionId,
