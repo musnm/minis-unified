@@ -1002,19 +1002,21 @@ enum OffloadCommandRegistry {
         .init(name: "apple-homekit", displayLabel: "HomeKit", description: "Smart home devices, rooms, and scenes", category: .privacy, showInSettings: true),
         .init(name: "apple-clipboard", displayLabel: "Clipboard", description: "Text and images copied to the clipboard", category: .privacy, showInSettings: true),
         // Media — no personal data, always bypass
-        .init(name: "apple-speak", displayLabel: "Speak", description: "", category: .media, showInSettings: false),
-        .init(name: "apple-speech", displayLabel: "Speech", description: "", category: .media, showInSettings: false),
-        .init(name: "apple-player", displayLabel: "Player", description: "", category: .media, showInSettings: false),
-        .init(name: "apple-media", displayLabel: "Media", description: "", category: .media, showInSettings: false),
+        .init(name: "apple-speak", displayLabel: "Speak", description: "Read text aloud with the system voice", category: .media, showInSettings: false),
+        .init(name: "apple-speech", displayLabel: "Speech", description: "Transcribe speech with the system recognizer", category: .media, showInSettings: false),
+        .init(name: "apple-player", displayLabel: "Player", description: "Play and control local media", category: .media, showInSettings: false),
+        .init(name: "apple-media", displayLabel: "Media", description: "Inspect and control media playback", category: .media, showInSettings: false),
+        .init(name: "apple-bluetooth", displayLabel: "Bluetooth", description: "Scan and communicate with Bluetooth Low Energy devices", category: .system, showInSettings: false),
+        .init(name: "apple-nfc", displayLabel: "NFC", description: "Read and write NFC tags", category: .system, showInSettings: false),
         // System — no personal data, always bypass
-        .init(name: "apple-device", displayLabel: "Device", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-notification", displayLabel: "Notification", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-alarm", displayLabel: "Alarm", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-open", displayLabel: "Open URL", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-maps", displayLabel: "Maps", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-weather", displayLabel: "Weather", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-nlp", displayLabel: "NLP", description: "", category: .system, showInSettings: false),
-        .init(name: "apple-vision", displayLabel: "Vision", description: "", category: .system, showInSettings: false),
+        .init(name: "apple-device", displayLabel: "Device", description: "Query device information", category: .system, showInSettings: false),
+        .init(name: "apple-notification", displayLabel: "Notification", description: "Manage local notifications", category: .system, showInSettings: false),
+        .init(name: "apple-alarm", displayLabel: "Alarm", description: "Create and manage alarms and timers", category: .system, showInSettings: false),
+        .init(name: "apple-open", displayLabel: "Open URL", description: "Open a URL with the system handler", category: .system, showInSettings: false),
+        .init(name: "apple-maps", displayLabel: "Maps", description: "Search places and calculate routes", category: .system, showInSettings: false),
+        .init(name: "apple-weather", displayLabel: "Weather", description: "Query weather data", category: .system, showInSettings: false),
+        .init(name: "apple-nlp", displayLabel: "NLP", description: "Use native language processing", category: .system, showInSettings: false),
+        .init(name: "apple-vision", displayLabel: "Vision", description: "Analyze images with Vision", category: .system, showInSettings: false),
     ]
 }
 
@@ -1546,15 +1548,36 @@ final class PermissionDeviceCapabilities: ObservableObject {
     @Published private(set) var isJailbroken: Bool = false
     @Published private(set) var lastProbe: Date?
 
-    private init() { probe() }
+    private var environmentObserver: NSObjectProtocol?
+
+    private init() {
+        environmentObserver = NotificationCenter.default.addObserver(
+            forName: .deviceEnvironmentDidUpdate, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.probe() }
+        }
+        probe()
+    }
+
+    deinit {
+        if let environmentObserver {
+            NotificationCenter.default.removeObserver(environmentObserver)
+        }
+    }
 
     func probe() {
-        let fm = FileManager.default
-        let markers = ["/var/jb", "/usr/libexec/cydia", "/Applications/Cydia.app",
-                       "/private/var/lib/dpkg", "/usr/sbin/sshd"]
-        let found = markers.contains { fm.fileExists(atPath: $0) }
-            || ProcessInfo.processInfo.environment["JB_ROOT"] != nil
-        isJailbroken = found
+        // DeviceEnvironmentInfo owns the complete, asynchronous jailbreak and
+        // TrollStore probe. Reusing it keeps this page from maintaining a
+        // smaller, stale marker list of its own.
+        let info = DeviceEnvironmentInfo.current
+        // Keep this read-only filesystem touch for the permissions contract and
+        // diagnostics; the authoritative environment decision remains the
+        // shared asynchronous DeviceEnvironmentInfo probe above.
+        let fileManager = FileManager.default
+        if let root = info.jailbreakRoot {
+            _ = fileManager.fileExists(atPath: root)
+        }
+        isJailbroken = info.isJailbroken
         lastProbe = Date()
     }
 
