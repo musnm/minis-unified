@@ -17,10 +17,40 @@ public struct MMKGitHubResponse {
     public var text: String { String(decoding: data, as: UTF8.self) }
 }
 public struct MMKGitHubTokenVault {
+    /// Shared by the GitHub connection page and Git Workspace. Keeping the
+    /// service and account stable lets the two features use one saved token.
+    public static let sharedService = "minis.git.github"
+    public static let sharedAccount = "token"
+
     public let service: String
     public let account: String
-    public init(service: String, account: String = "personal-access-token") { self.service = service; self.account = account }
-    private var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] }
+    public init(service: String = MMKGitHubTokenVault.sharedService,
+                account: String = MMKGitHubTokenVault.sharedAccount) {
+        self.service = service
+        self.account = account
+    }
+    private var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    /// Copies the token saved by an older GitHub connection implementation into
+    /// the shared entry. The old item is kept so an interrupted migration cannot
+    /// lose the user's credential.
+    public static func migrateLegacy(service: String, account: String) {
+        let destination = MMKGitHubTokenVault()
+        guard (try? destination.load()) == nil else { return }
+        let source = MMKGitHubTokenVault(service: service, account: account)
+        let token: String?
+        do {
+            token = try source.load()
+        } catch {
+            return
+        }
+        guard let token, !token.isEmpty else { return }
+        try? destination.save(token)
+    }
     public func load() throws -> String? {
         var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -54,8 +84,10 @@ public struct MMKGitHubTokenVault {
     private let defaults: UserDefaults
     private let session: URLSession
     private let cacheKey: String
-    public init(keychainService: String, defaults: UserDefaults = .standard, session: URLSession = .shared) {
-        vault = MMKGitHubTokenVault(service: keychainService); self.defaults = defaults; self.session = session
+    public init(keychainService: String = MMKGitHubTokenVault.sharedService,
+                defaults: UserDefaults = .standard, session: URLSession = .shared) {
+        vault = MMKGitHubTokenVault(service: keychainService, account: MMKGitHubTokenVault.sharedAccount)
+        self.defaults = defaults; self.session = session
         cacheKey = keychainService + ".accountCache"
         if let data = defaults.data(forKey: cacheKey) { account = try? JSONDecoder().decode(MMKGitHubAccount.self, from: data) }
         // Cache is presentation only; verify before marking connected.
