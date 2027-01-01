@@ -15,7 +15,15 @@ import SwiftUI
     }()
     static let analysis = MMKAnalysisSettings()
     static let context = MMKContextWindowSettings()
-    static let github = MMKGitHubService(keychainService: (Bundle.main.bundleIdentifier ?? "OpenMinis") + ".github")
+    static let github: MMKGitHubService = {
+        let legacyService = (Bundle.main.bundleIdentifier ?? "OpenMinis") + ".github"
+        MMKGitHubTokenVault.migrateLegacy(service: legacyService, account: "personal-access-token")
+        // A few development builds used the shared service with the old
+        // account name; migrate that variant as well.
+        MMKGitHubTokenVault.migrateLegacy(service: MMKGitHubTokenVault.sharedService,
+                                          account: "personal-access-token")
+        return MMKGitHubService(keychainService: MMKGitHubTokenVault.sharedService)
+    }()
     static var persona: MMKPersonaStore? = {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ModKit/Personas.json")
         return MMKPersonaStore(file: url)
