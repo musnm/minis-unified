@@ -1,10 +1,9 @@
-name: Repair complete Marketplace source
-
-on:
+name: Restore complete Marketplace source
+'on':
   workflow_dispatch:
     inputs:
       target_branch:
-        description: Branch to repair
+        description: Repair branch
         required: true
         default: repair/rootless-shell-runtime-20261230
 permissions:
@@ -17,10 +16,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Restore full source and commit fix to target branch
+      - name: Restore complete file and remove branch repair workflow
         env:
           TARGET_BRANCH: ${{ inputs.target_branch }}
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -66,7 +64,7 @@ jobs:
 '''
           new = '''        .onAppear {
             // Store construction opens SQLite and reads disk. Let SwiftUI draw
-            // the page first, then populate the installed markers on the next turn.
+            // the page first, then populate installed markers on the next turn.
             refreshInstalledStores()
             if tab == .mcp { mcpModel.loadIfNeeded() } else { skillsModel.loadIfNeeded() }
         }
@@ -107,9 +105,9 @@ jobs:
           Path('src/ios/Views/ContentView/Sheets/MarketplaceView.swift').write_text(source)
           print(f'PASS restored complete Marketplace source ({len(source.encode())} bytes)')
           PY
-          rm -f .github/workflows/repair-marketplace.yml
+          rm -f .github/workflows/repair-marketplace.yml .github/workflows/repair-marketplace-dispatch.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$file" .github/workflows/repair-marketplace.yml
+          git add "$file" .github/workflows/repair-marketplace.yml .github/workflows/repair-marketplace-dispatch.yml
           git commit -m "Restore complete deferred Marketplace implementation"
           git push origin "HEAD:${TARGET_BRANCH}"
