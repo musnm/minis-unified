@@ -69,6 +69,7 @@ public struct MMKAnalysisOutput {
     public func probe() async throws -> [String: MMKAnalysisOutput] {
         var result: [String: MMKAnalysisOutput] = [:]
         for (name, args) in [("r2", ["-v"]), ("python3", ["-c", "import capstone; print(capstone.__version__)"]), ("nm", ["--version"]), ("file", ["--version"]), ("sqlite3", ["--version"])] {
+            try Task.checkCancellation()
             result[name] = try await backend.run(MMKToolInvocation(executable: name, arguments: args, timeout: 15))
         }
         return result
