@@ -676,6 +676,53 @@ struct DeviceEnvironmentInfo {
         return platformApplicationViaSecTask()
     }
 
+    /// Read the signing declarations actually visible to this process. A missing
+    /// key is reported as ungranted; failure to load Security is "unqueried".
+    /// Call from a utility/background queue, never from SwiftUI layout.
+    static func inspectCurrentProcessEntitlements() -> [String: String] {
+        let keys = [
+            "platform-application",
+            "com.apple.private.security.no-sandbox",
+            "com.apple.private.persona-mgmt",
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.exception.files.absolute-path.read-write",
+            "com.apple.developer.kernel.increased-memory-limit"
+        ]
+        guard let handle = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY),
+              let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
+              let copySym = dlsym(handle, "SecTaskCopyValueForEntitlement") else {
+            return Dictionary(uniqueKeysWithValues: keys.map { ($0, "未查询") })
+        }
+        typealias CreateTaskFn = @convention(c) (UnsafeMutableRawPointer?) -> Unmanaged<AnyObject>?
+        typealias CopyEntitlementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Unmanaged<AnyObject>?
+        let createTask = unsafeBitCast(createSym, to: CreateTaskFn.self)
+        let copyEntitlement = unsafeBitCast(copySym, to: CopyEntitlementFn.self)
+        guard let taskHandle = createTask(nil) else {
+            return Dictionary(uniqueKeysWithValues: keys.map { ($0, "未查询") })
+        }
+        let task = taskHandle.takeRetainedValue()
+        let taskPointer = Unmanaged.passUnretained(task).toOpaque()
+        var result: [String: String] = [:]
+        for key in keys {
+            let keyString = key as CFString
+            let raw = withExtendedLifetime(keyString) {
+                copyEntitlement(taskPointer, UnsafeRawPointer(Unmanaged.passUnretained(keyString).toOpaque()), nil)
+            }
+            guard let raw else { result[key] = "未授予"; continue }
+            let object = raw.takeRetainedValue()
+            if let values = object as? [String] {
+                result[key] = values.isEmpty ? "未授予" : "已授予：" + values.joined(separator: ", ")
+            } else if let number = object as? NSNumber {
+                result[key] = number.boolValue ? "已授予" : "未授予"
+            } else {
+                result[key] = "已授予"
+            }
+        }
+        return result
+    }
+
     /// CS_OPS_STATUS = 0, CS_PLATFORM_BINARY = 0x0400_0000.
     /// Returns nil when the private symbol or the syscall is unavailable, so the
     /// caller can fall back instead of reporting a false negative.

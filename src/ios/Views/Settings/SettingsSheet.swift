@@ -13,7 +13,7 @@ import Combine
 
 // MARK: - Settings Sheet
 
-private enum SettingsDestination: Hashable {
+enum SettingsDestination: Hashable {
     case providers
     case helpers
     case relay
@@ -30,6 +30,8 @@ private enum SettingsDestination: Hashable {
     case soul
     // [T-tools-master-switch]
     case tools
+    case terminalSettings
+    case deviceTerminal
     case modelOptimization
     case memory
     case storage
@@ -174,11 +176,11 @@ struct SettingsSheet: View {
                         Label {
                             Text("思维")
                         } icon: {
-                            Image(systemName: "sparkles")
+                            Image(systemName: "lightbulb.fill")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.white)
                                 .frame(width: 21, height: 21)
-                                .background(.pink, in: Circle())
+                                .background(.orange, in: Circle())
                         }
                     }
                     .accessibilityIdentifier("settings.row.persona")
@@ -477,6 +479,10 @@ struct SettingsSheet: View {
                     SoulSettingsView()
                 case .tools:
                     ToolsSettingsView()
+                case .terminalSettings:
+                    MMKTerminalSettingsView(settings: ModKitRuntime.terminal)
+                case .deviceTerminal:
+                    DeviceShellConsoleView()
                 case .modelOptimization:
                     ModelOptimizationSettingsView()
                 case .memory:

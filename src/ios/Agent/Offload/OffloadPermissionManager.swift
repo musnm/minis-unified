@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import SwiftUI
 
 // MARK: - Types
@@ -1535,51 +1536,218 @@ final class OffloadPermissionManager: ObservableObject {
 
 // MARK: - Device capabilities (Settings → Permissions → Section 4)
 
-/// Read-only probe behind the jailbreak-only section of the permissions screen.
-///
-/// The actual host-filesystem / JIT plumbing lands with the device-capability
-/// work (§2.1). Keeping the probe separate means this screen stays honest on a
-/// stock device: the section is not rendered at all unless a jailbreak is
-/// detected.
-@MainActor
 final class PermissionDeviceCapabilities: ObservableObject {
     static let shared = PermissionDeviceCapabilities()
 
-    @Published private(set) var isJailbroken: Bool = false
+    @Published private(set) var isJailbroken = false
+    @Published private(set) var isTrollStore = false
+    @Published private(set) var platformApplication: Bool?
+    @Published private(set) var jailbreakRoot: String?
+    @Published private(set) var systemFileReadAvailable = false
+    @Published private(set) var systemFileWriteAvailable = false
+    @Published private(set) var rootExecutionAvailable = false
+    @Published private(set) var jitRegionInstalled = false
+    @Published private(set) var jitDebuggerAttached = false
     @Published private(set) var lastProbe: Date?
+    @Published private(set) var hostAccessPermission: MMKHostMountPermission?
+    @Published private(set) var fullDiskAccessPermission: MMKHostMountPermission?
+    @Published private(set) var hostGrants: [String: MMKHostMountPermission] = [:]
+    @Published private(set) var signatureEntitlements: [String: String] = [:]
+
+    struct HostGrantRow: Identifiable {
+        let key: String
+        let title: String
+        let permission: String
+        var id: String { key }
+    }
+
+    var hostGrantRows: [HostGrantRow] {
+        hostGrants.keys.sorted().compactMap { key in
+            guard let permission = hostGrants[key] else { return nil }
+            let location = ModKitRuntime.host.locations.first { $0.key == key }
+            return HostGrantRow(key: key, title: location?.title ?? key,
+                                permission: permission == .readWrite ? "读写授权" : "只读授权")
+        }
+    }
 
     private var environmentObserver: NSObjectProtocol?
+    private var hostObservation: AnyCancellable?
+    private var probeTask: Task<Void, Never>?
+    private var probeGeneration = 0
 
     private init() {
+        let host = ModKitRuntime.host
+        hostObservation = host.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.scheduleProbe() }
+        }
         environmentObserver = NotificationCenter.default.addObserver(
             forName: .deviceEnvironmentDidUpdate, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.probe() }
+            Task { @MainActor [weak self] in self?.scheduleProbe() }
         }
-        probe()
+        scheduleProbe()
     }
 
     deinit {
-        if let environmentObserver {
-            NotificationCenter.default.removeObserver(environmentObserver)
+        probeTask?.cancel()
+        if let environmentObserver { NotificationCenter.default.removeObserver(environmentObserver) }
+    }
+
+    func probe() { scheduleProbe() }
+
+    private func scheduleProbe() {
+        probeTask?.cancel()
+        probeGeneration += 1
+        let generation = probeGeneration
+        let environment = DeviceEnvironmentInfo.current
+        let host = ModKitRuntime.host
+        let configuredRoot = host.jailbreakRoot
+        let root = environment.jailbreakRoot ?? configuredRoot
+        let accessPath = root ?? "/"
+        let grants = host.mounted
+        let pathPermission = host.permission(for: accessPath)
+        let fullDiskPermission = host.level == .off ? nil : host.permission(for: "/")
+
+        // Display the user's saved grant immediately; do not wait for a filesystem
+        // probe before reflecting a read/write choice made on the other page.
+        hostGrants = grants
+        hostAccessPermission = pathPermission
+        self.fullDiskAccessPermission = fullDiskPermission
+        jailbreakRoot = root
+        isJailbroken = environment.isJailbroken
+        isTrollStore = environment.isTrollStore
+        platformApplication = environment.platformApplication
+
+        guard DeviceEnvironmentInfo.isDetectionComplete else {
+            systemFileReadAvailable = false
+            systemFileWriteAvailable = false
+            rootExecutionAvailable = false
+            jitRegionInstalled = false
+            jitDebuggerAttached = false
+            signatureEntitlements = [:]
+            lastProbe = Date()
+            return
+        }
+
+        let euid = geteuid()
+        probeTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                (Self.inspect(environment: environment, root: root, permission: pathPermission),
+                 Self.inspectCurrentProcessEntitlements())
+            }.value
+            guard let self, !Task.isCancelled, self.probeGeneration == generation else { return }
+            self.systemFileReadAvailable = result.0.readable
+            self.systemFileWriteAvailable = result.0.writable
+            self.rootExecutionAvailable = euid == 0
+            self.jitRegionInstalled = result.0.jitInstalled
+            self.jitDebuggerAttached = result.0.debuggerAttached
+            self.signatureEntitlements = result.1
+            self.lastProbe = Date()
         }
     }
 
-    func probe() {
-        // DeviceEnvironmentInfo owns the complete, asynchronous jailbreak and
-        // TrollStore probe. Reusing it keeps this page from maintaining a
-        // smaller, stale marker list of its own.
-        let info = DeviceEnvironmentInfo.current
-        // Keep this read-only filesystem touch for the permissions contract and
-        // diagnostics; the authoritative environment decision remains the
-        // shared asynchronous DeviceEnvironmentInfo probe above.
-        let fileManager = FileManager.default
-        if let root = info.jailbreakRoot {
-            _ = fileManager.fileExists(atPath: root)
+    nonisolated private static func inspect(environment: DeviceEnvironmentInfo, root: String?,
+                                            permission: MMKHostMountPermission?) -> (
+        readable: Bool, writable: Bool, jitInstalled: Bool, debuggerAttached: Bool
+    ) {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return (false, false, false, false) }
+        let path = root ?? "/"
+        var isDirectory: ObjCBool = false
+        let readable = environment.supportsDeviceShell
+            && FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+            && isDirectory.boolValue
+            && (try? FileManager.default.contentsOfDirectory(atPath: path)) != nil
+        var writable = false
+        if permission == .readWrite, readable {
+            let testDirectory = path == "/" ? "/tmp" : path
+            let testURL = URL(fileURLWithPath: testDirectory)
+                .appendingPathComponent(".minis-capability-" + UUID().uuidString)
+            do {
+                try Data([0x4d, 0x49, 0x4e, 0x49, 0x53]).write(to: testURL, options: .atomic)
+                writable = (try? Data(contentsOf: testURL)) != nil
+                try? FileManager.default.removeItem(at: testURL)
+            } catch {
+                try? FileManager.default.removeItem(at: testURL)
+            }
         }
-        isJailbroken = info.isJailbroken
-        lastProbe = Date()
+        return (readable, writable, ISHKernel.jitRegionInstalled(), ISHKernel.jitDebuggerAttached())
     }
 
-    var jitEnabled: Bool { LinuxAcceleration.isJIT }
+    /// Query entitlements from the currently running app process, not from a
+    /// previous release's report. This runs only on a utility queue.
+    nonisolated private static func inspectCurrentProcessEntitlements() -> [String: String] {
+        let keys = [
+            "platform-application",
+            "com.apple.private.security.no-sandbox",
+            "com.apple.private.persona-mgmt",
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.exception.files.absolute-path.read-write",
+            "com.apple.developer.kernel.increased-memory-limit"
+        ]
+        let unavailable = Dictionary(uniqueKeysWithValues: keys.map { ($0, "未查询") })
+        guard let handle = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY),
+              let createSym = dlsym(handle, "SecTaskCreateFromSelf"),
+              let copySym = dlsym(handle, "SecTaskCopyValueForEntitlement") else { return unavailable }
+        typealias CreateTaskFn = @convention(c) (UnsafeMutableRawPointer?) -> Unmanaged<AnyObject>?
+        typealias CopyEntitlementFn = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Unmanaged<AnyObject>?
+        let createTask = unsafeBitCast(createSym, to: CreateTaskFn.self)
+        let copyEntitlement = unsafeBitCast(copySym, to: CopyEntitlementFn.self)
+        guard let taskHandle = createTask(nil) else { return unavailable }
+        let task = taskHandle.takeRetainedValue()
+        let taskPointer = Unmanaged.passUnretained(task).toOpaque()
+        var result: [String: String] = [:]
+        for key in keys {
+            let keyString = key as CFString
+            let raw = withExtendedLifetime(keyString) {
+                copyEntitlement(taskPointer, UnsafeRawPointer(Unmanaged.passUnretained(keyString).toOpaque()), nil)
+            }
+            guard let raw else { result[key] = "未授予"; continue }
+            let value = raw.takeRetainedValue()
+            if let values = value as? [String] {
+                result[key] = values.isEmpty ? "未授予" : "已授予：" + values.joined(separator: ", ")
+            } else if let number = value as? NSNumber {
+                result[key] = number.boolValue ? "已授予" : "未授予"
+            } else {
+                result[key] = "已授予"
+            }
+        }
+        return result
+    }
+
+    var jitEnabled: Bool { jitRegionInstalled }
+
+    var systemFileAccessStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        guard let hostAccessPermission else { return "宿主未授权" }
+        switch hostAccessPermission {
+        case .readOnly:
+            return systemFileReadAvailable ? "只读授权" : "只读已授权，当前进程无法读取该位置"
+        case .readWrite:
+            if systemFileWriteAvailable { return "读写授权" }
+            return systemFileReadAvailable ? "已授权读写，但当前进程无法写入该位置" : "已授权读写，但当前进程无法访问该位置"
+        }
+    }
+
+    var rootExecutionStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        return rootExecutionAvailable ? "已验证（当前进程 UID 0）" : "当前进程不是 root"
+    }
+
+    var signatureStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        let keys = [
+            "platform-application",
+            "com.apple.private.security.no-sandbox",
+            "com.apple.private.persona-mgmt",
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation",
+            "com.apple.security.exception.files.absolute-path.read-write",
+            "com.apple.developer.kernel.increased-memory-limit"
+        ]
+        return keys.map { "\\($0): \\(signatureEntitlements[$0] ?? "未查询")" }
+            .joined(separator: "\\n")
+    }
 }

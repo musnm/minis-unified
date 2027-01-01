@@ -92,7 +92,7 @@ struct OffloadPermissionSettingsView: View {
                 }
             }
 
-            if device.isJailbroken {
+            if device.isJailbroken || device.isTrollStore {
                 deviceCapabilitiesSection
             }
         }
@@ -168,49 +168,46 @@ struct OffloadPermissionSettingsView: View {
         }
     }
 
-    // MARK: - Section 4: device capabilities (jailbreak only)
+    // MARK: - Section 4: live device capability report
 
     private var deviceCapabilitiesSection: some View {
         Section {
-            HStack {
-                Text(AppLocalized("JIT Acceleration"))
-                Spacer()
-                Text(device.jitEnabled ? AppLocalized("Enabled") : AppLocalized("Off"))
-                    .foregroundColor(.secondary)
+            ForEach(device.hostGrantRows, id: \.key) { row in
+                capabilityRow(row.title, value: row.permission)
             }
-            HStack {
-                Text(AppLocalized("System File Access"))
-                Spacer()
-                Text(AppLocalized("Read-only"))
-                    .foregroundColor(.secondary)
-            }
-            HStack {
-                Text(AppLocalized("Root Execution"))
-                Spacer()
-                Text(AppLocalized("Off"))
-                    .foregroundColor(.secondary)
-            }
-            Button {
-                device.probe()
-            } label: {
+            capabilityRow("JIT 区域", value: device.jitEnabled ? "已安装" : "未安装")
+            capabilityRow("JIT 调试器", value: device.jitDebuggerAttached ? "已附加" : "未检测到")
+            capabilityRow("整个文件系统宿主授权", value: device.fullDiskAccessPermission == .readWrite ? "读写授权" : device.fullDiskAccessPermission == .readOnly ? "只读授权" : "未授权")
+            capabilityRow("当前探测路径", value: device.systemFileAccessStatus)
+            capabilityRow("越狱/系统文件实际读取", value: device.systemFileReadAvailable ? "可读" : "不可用")
+            capabilityRow("越狱/系统文件实际写入", value: device.systemFileWriteAvailable ? "可写" : "不可用")
+            capabilityRow("Root 执行身份", value: device.rootExecutionStatus)
+            capabilityRow("当前进程签名声明", value: device.signatureStatus)
+            Button { device.probe() } label: {
                 Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
             }
         } header: {
             Text(AppLocalized("Device Capabilities"))
         } footer: {
-            Text(AppLocalized("Only shown on a Jailbroken device. These capabilities are detected, not granted here."))
+            Text("宿主访问授权来自“宿主访问”页；系统实际读写能力与进程签名声明分别探测。签名声明存在不代表 iOS 已允许操作，也不代表目标路径可访问。")
         }
     }
 
-    /// The Mac leaves out the commands it does not provide (HealthKit,
-    /// HomeKit, Clipboard: PLATFORM_DIFFS M-1); on iOS every tool is listed.
-    private var settingsCommands: [OffloadCommandInfo] {
-        // Keep every registered command visible. Media and system offloads are
-        // still unconditional in the permission manager, so their rows render
-        // a read-only "Always Allowed" state instead of disappearing.
-        OffloadPermissionManager.allCommands.filter {
-            PlatformCapabilities.current.state(String($0.name.dropFirst("apple-".count))) != .unavailable
+    private func capabilityRow(_ title: String, value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(title)
+            Spacer(minLength: 12)
+            Text(value)
+                .multilineTextAlignment(.trailing)
+                .foregroundColor(.secondary)
         }
+    }
+
+    /// Only commands explicitly marked as configurable privacy permissions
+    /// belong in Settings. Media/system Apple tools stay registered and usable;
+    /// they simply do not appear as independent user permissions.
+    private var settingsCommands: [OffloadCommandInfo] {
+        OffloadPermissionManager.allCommands.filter { $0.showInSettings && $0.category == .privacy }
     }
 }
 

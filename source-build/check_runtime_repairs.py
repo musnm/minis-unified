@@ -94,7 +94,7 @@ for page_name in ["DevicePackagesView.swift", "DeviceStatusView.swift", "GitWork
 assert "case artifacts" in settings or "case artifacts" in (ios / "Views/ContentView/ContentView.swift").read_text()
 # The Pro runtime section routes every screenshot destination to a real view.
 for label, destination in [
-    ("Device Terminal", "DeviceShellConsoleView()"),
+    ("Device Terminal", "SettingsDestination.deviceTerminal"),
     ("Device Status", "DeviceStatusView()"),
     ("Marketplace", "MarketplaceView()"),
     ("Git Workspace", "GitWorkspaceView(embedsNavigation: false)"),
@@ -117,13 +117,30 @@ for source in [
     assert "artifact" in text.lower(), source
 assert "recordArtifact(argsJson: argsJson)" in (ios / "Agent/Chat/AIChatViewModel+ConcurrentTools.swift").read_text()
 
-# Permissions keep the Pro device-capability contract: the capability section
-# is a read-only jailbreak probe and does not claim root from the app UID.
+# Permission rows, live host grants, current-process identity/signature, and navigation destinations stay in sync.
 permission_manager = (ios / "Agent/Offload/OffloadPermissionManager.swift").read_text()
 assert "final class PermissionDeviceCapabilities" in permission_manager
 assert "FileManager.default" in permission_manager
 assert "isJailbroken" in permission_manager
-assert "geteuid() == 0" not in permission_manager
+assert "euid == 0" in permission_manager
+assert "host.permission(for: accessPath)" in permission_manager
+assert 'host.permission(for: "/")' in permission_manager
+assert "inspectCurrentProcessEntitlements" in permission_manager
+permission_view = (ios / "Views/Settings/OffloadPermissionSettingsView.swift").read_text()
+assert "filter { $0.showInSettings && $0.category == .privacy }" in permission_view
+assert "device.fullDiskAccessPermission == .readWrite" in permission_view
+assert '"Read-only"' not in permission_view
+settings = (ios / "Views/Settings/SettingsSheet.swift").read_text()
+assert 'Text("Soul")' in settings and 'Text("思维")' in settings
+assert settings.count('Image(systemName: "sparkles")') == 1
+assert 'Image(systemName: "lightbulb.fill")' in settings
+assert "enum SettingsDestination: Hashable" in settings
+assert "case terminalSettings" in settings and "case deviceTerminal" in settings
+assert "MMKTerminalSettingsView(settings: ModKitRuntime.terminal)" in settings
+assert "struct DeviceShellConsoleView" in tools
+tools = (ios / "Views/Settings/ToolsSettingsView.swift").read_text()
+assert "await refreshJITState()" in tools
+assert "Task.detached(priority: .utility) { DeviceShellExecutor.shellPath }" in tools
 gate = ios / "iSH/Terminal/ModKit/ModKitContextGate.swift"
 assert not gate.exists()
 for f in [dest / "ModKitAnalysisRuntime.swift", modkit / "features/05-reverse-toolchain/src/ReverseTools.swift", modkit / "toolchain/setup_rootfs.sh"]:

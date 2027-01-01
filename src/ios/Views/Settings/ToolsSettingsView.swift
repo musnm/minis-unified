@@ -165,15 +165,13 @@ struct ToolsSettingsView: View {
                         }
                     }
                 }
-                NavigationLink {
-                    MMKTerminalSettingsView(settings: ModKitRuntime.terminal)
-                } label: {
+                NavigationLink(value: SettingsDestination.terminalSettings) {
                     Label("终端设置", systemImage: "terminal")
                 }
                 // Restored from the Pro feature patch: each destination is a
                 // working page backed by the device shell, app files or live
                 // network service rather than a placeholder row.
-                NavigationLink(destination: DeviceShellConsoleView()) {
+                NavigationLink(value: SettingsDestination.deviceTerminal) {
                     Label("Device Terminal", systemImage: "terminal")
                 }
                 NavigationLink(destination: DeviceStatusView()) {
@@ -283,11 +281,10 @@ struct ToolsSettingsView: View {
             // (minis-config, a settings reset) may have changed it while this
             // view was off screen.
             toolLoadingMode = ToolLoadingSettings.globalMode
-            // Probe once per appearance. The debugger indicator uses CS_DEBUGGED;
-            // it must never execute the JIT BRK trap from a Settings page.
-            jitDebugger = ISHKernel.jitDebuggerAttached()
-            jitSelfMap = ISHKernel.jitSelfMapAvailable()
-            if !DeviceEnvironmentInfo.current.supportsDeviceShell,
+            // Do not clamp a saved mode while the background environment probe
+            // is still pending. JIT and device-shell checks run asynchronously.
+            if DeviceEnvironmentInfo.isDetectionComplete,
+               !DeviceEnvironmentInfo.current.supportsDeviceShell,
                runEnvironment != AgentRunEnvironment.app.rawValue {
                 runEnvironment = AgentRunEnvironment.app.rawValue
             }
@@ -296,17 +293,30 @@ struct ToolsSettingsView: View {
             environmentRefresh += 1
         }
         .onChange(of: accelMode) { mode in
-            if mode == LinuxAcceleration.jit, ISHKernel.jitDebuggerAttached() == false,
-               !ISHKernel.jitSelfMapAvailable() {
-                showJITSetup = true
-            }
+            Task { await refreshJITState(showSetupIfUnavailable: mode == LinuxAcceleration.jit) }
         }
         .sheet(isPresented: $showJITSetup) {
             JITSetupSheet(attached: $jitDebugger)
         }
         .task {
+            await refreshJITState()
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
             notificationsDenied = status == .denied
+        }
+    }
+
+    @MainActor
+    private func refreshJITState(showSetupIfUnavailable: Bool = false) async {
+        // jitSelfMapAvailable may perform a memory self-test and take a kernel
+        // lock. Do not block settings rendering or navigation on the main actor.
+        let state = await Task.detached(priority: .utility) {
+            (ISHKernel.jitDebuggerAttached(), ISHKernel.jitSelfMapAvailable())
+        }.value
+        guard !Task.isCancelled else { return }
+        jitDebugger = state.0
+        jitSelfMap = state.1
+        if showSetupIfUnavailable, accelMode == LinuxAcceleration.jit, !state.0, !state.1 {
+            showJITSetup = true
         }
     }
 
@@ -498,7 +508,7 @@ enum ModelOptimizationSettings {
 
     /// Per-model override prefix. Full key: `agent.model.optimization.<modelID>`.
     static let perModelPrefix = "agent.model.optimization."
-    /// Which model the chat is currently bound to, so the request path (which
+    /// Which model the agent is currently bound to, so the request path (which
     /// has no model id in scope at some call sites) can resolve the per-model
     /// key without being rebuilt. Written by the model pickers on selection.
     static let activeModelKey = "agent.model.activeModelID"
@@ -928,6 +938,7 @@ struct DeviceShellConsoleView: View {
     @State private var command = ""
     @State private var transcript = ""
     @State private var running = false
+    @State private var resolvedShell: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -954,6 +965,11 @@ struct DeviceShellConsoleView: View {
         }
         .navigationTitle("Device Terminal")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let shell = await Task.detached(priority: .utility) { DeviceShellExecutor.shellPath }.value
+            guard !Task.isCancelled else { return }
+            resolvedShell = shell
+        }
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Clear") { transcript = "" } } }
     }
 
@@ -966,7 +982,7 @@ struct DeviceShellConsoleView: View {
         let note = environmentObserver.info.isSandboxed
             ? "\n\nThis install is still sandboxed; protected device paths may be unavailable."
             : ""
-        return "Device shell: \(DeviceShellExecutor.shellPath)" + note
+        return "Device shell: \(resolvedShell ?? "…")" + note
     }
 
     private func run() {
@@ -1127,3 +1143,4 @@ struct ModelOptimizationSettingsView: View {
         .onAppear { globalMode = ModelOptimizationSettings.globalMode }
     }
 }
+
