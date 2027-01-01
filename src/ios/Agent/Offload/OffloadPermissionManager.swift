@@ -1747,7 +1747,7 @@ final class PermissionDeviceCapabilities: ObservableObject {
             "com.apple.security.exception.files.absolute-path.read-write",
             "com.apple.developer.kernel.increased-memory-limit"
         ]
-        return keys.map { "\\($0): \\(signatureEntitlements[$0] ?? "未查询")" }
-            .joined(separator: "\\n")
+        return keys.map { "\($0): \(signatureEntitlements[$0] ?? "未查询")" }
+            .joined(separator: "\n")
     }
 }
