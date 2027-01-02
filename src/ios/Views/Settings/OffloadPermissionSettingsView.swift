@@ -171,33 +171,35 @@ struct OffloadPermissionSettingsView: View {
     // MARK: - Section 4: live device capability report
 
     private var deviceCapabilitiesSection: some View {
-        Section {
-            capabilityRow("JIT 加速", value: device.jitCapabilityStatus)
-            capabilityRow("系统文件探测", value: device.systemFileAccessStatus)
-            capabilityRow("Root persona 探测", value: device.rootExecutionStatus)
-            capabilityRow("签名权限声明", value: device.signatureEntitlementSummary)
-        } header: {
-            Text("设备检测能力")
-        } footer: {
-            Text("这里仅显示当前进程探测到的设备能力。探测结果不会授予宿主文件权限，也不会决定终端实际使用的执行模式。")
-        }
-        Section {
-            capabilityRow("终端执行模式", value: device.currentExecutionModeStatus)
-            capabilityRow("宿主访问", value: device.effectiveHostAccessStatus)
-            capabilityRow("系统文件实际放行", value: device.effectiveSystemFileAccessStatus)
-            NavigationLink(value: SettingsDestination.terminalSettings) {
-                Label("调整终端执行模式", systemImage: "terminal")
+        Group {
+            Section {
+                capabilityRow("JIT 加速", value: device.jitCapabilityStatus)
+                capabilityRow("系统文件探测", value: device.systemFileAccessStatus)
+                capabilityRow("Root persona 探测", value: device.rootExecutionStatus)
+                capabilityRow("签名权限声明", value: device.signatureEntitlementSummary)
+            } header: {
+                Text("设备检测能力")
+            } footer: {
+                Text("这里仅显示当前进程探测到的设备能力。探测结果不会授予宿主文件权限，也不会决定终端实际使用的执行模式。")
             }
-            NavigationLink(value: SettingsDestination.hostAccess) {
-                Label("调整宿主访问范围", systemImage: "folder.badge.gearshape")
+            Section {
+                capabilityRow("终端执行模式", value: device.currentExecutionModeStatus)
+                capabilityRow("宿主访问", value: device.effectiveHostAccessStatus)
+                capabilityRow("系统文件实际放行", value: device.effectiveSystemFileAccessStatus)
+                NavigationLink(value: SettingsDestination.terminalSettings) {
+                    Label("调整终端执行模式", systemImage: "terminal")
+                }
+                NavigationLink(value: SettingsDestination.hostAccess) {
+                    Label("调整宿主访问范围", systemImage: "folder.badge.gearshape")
+                }
+                Button { device.probe() } label: {
+                    Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
+                }
+            } header: {
+                Text("当前生效权限")
+            } footer: {
+                Text("当前生效权限由终端执行模式和宿主访问范围共同决定。未选择设备环境时，设备 Root 不会参与 App 或 iSH 命令执行。")
             }
-            Button { device.probe() } label: {
-                Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
-            }
-        } header: {
-            Text("当前生效权限")
-        } footer: {
-            Text("当前生效权限由终端执行模式和宿主访问范围共同决定。未选择设备环境时，设备 Root 不会参与 App 或 iSH 命令执行。")
         }
     }
 
