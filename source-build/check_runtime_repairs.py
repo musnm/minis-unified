@@ -138,12 +138,23 @@ assert "inspectCurrentProcessEntitlements" in permission_manager
 permission_view = (ios / "Views/Settings/OffloadPermissionSettingsView.swift").read_text()
 assert "filter { $0.showInSettings && $0.category == .privacy }" in permission_view
 assert 'Text("当前生效权限")' in permission_view
+assert 'NavigationLink(value: SettingsDestination.hostAccess)' not in permission_view
 assert "effectiveSystemFileAccessStatus" in permission_manager
 assert "currentExecutionModeStatus" in permission_manager
 assert "signatureEntitlementSummary" in permission_view
+assert '“部分提速”是兼容状态，不是更新失败。' in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
+assert '当前文件不在此镜像的兼容范围内' in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
+assert 'case .notInstalled, .mismatch: return true' in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
+assert 'case .notInstalled, .mismatch, .family: return true' not in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
+assert 'let report = ISHKernel.aojitStatusReport()' in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
+assert 'self.states = result' in (ios / "Views/Rootfs/AOJITSettingsView.swift").read_text()
 assert '"Read-only"' not in permission_view
 settings = (ios / "Views/Settings/SettingsSheet.swift").read_text()
 assert 'AppLocalized("Soul")' in settings and 'Text("思维")' in settings
+assert "NavigationLink(value: SettingsDestination.skills)" in settings
+assert "NavigationLink(value: SettingsDestination.soul)" in settings
+assert 'Button {\n                        navPath.append(SettingsDestination.skills)' not in settings
+assert 'Button {\n                        navPath.append(SettingsDestination.soul)' not in settings
 assert settings.count('Image(systemName: "sparkles")') == 1
 assert 'Image(systemName: "lightbulb.fill")' in settings
 assert "enum SettingsDestination: Hashable" in settings

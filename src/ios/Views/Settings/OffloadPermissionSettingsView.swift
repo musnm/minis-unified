@@ -189,9 +189,6 @@ struct OffloadPermissionSettingsView: View {
                 NavigationLink(value: SettingsDestination.terminalSettings) {
                     Label("调整终端执行模式", systemImage: "terminal")
                 }
-                NavigationLink(value: SettingsDestination.hostAccess) {
-                    Label("调整宿主访问范围", systemImage: "folder.badge.gearshape")
-                }
                 Button { device.probe() } label: {
                     Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
                 }

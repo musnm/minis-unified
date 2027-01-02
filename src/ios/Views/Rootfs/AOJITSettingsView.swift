@@ -30,9 +30,15 @@ final class AOJITSettingsModel: ObservableObject {
         for image in AOJITImage.catalog { states[image.id] = .checking }
         Task.detached(priority: .userInitiated) {
             let result = Dictionary(uniqueKeysWithValues: AOJITImage.catalog.map { ($0.id, AOJITModuleProbe.state(for: $0)) })
-            let report = ISHKernel.aojitStatusReport()
             await MainActor.run {
                 self.states = result
+            }
+
+            // The runtime coverage report is additional detail. Publish the
+            // independent module/build match first so rows do not remain on
+            // “Checking” if jit_describe is slow or unavailable.
+            let report = ISHKernel.aojitStatusReport()
+            await MainActor.run {
                 self.runtime = AOJITRuntimeStatus(report: report)
             }
         }
@@ -81,7 +87,7 @@ final class AOJITSettingsModel: ObservableObject {
             await MainActor.run {
                 self.fixing = nil
                 if exitCode == 0 {
-                    self.fixNotice = "已更新 \(image.installPackageName ?? image.build.package)，正在重新检查 AOJIT 状态。"
+                    self.fixNotice = "已安装 \(image.installPackageName ?? image.build.package) 当前仓库版本。下方徽标会说明它是否匹配 AOJIT 镜像；“部分提速”是兼容状态，不是更新失败。"
                 } else {
                     self.fixError = "AOJIT 更新失败：\n\(tail.isEmpty ? "没有返回错误信息" : tail)"
                 }
@@ -209,10 +215,13 @@ struct AOJITSettingsSection: View {
             case .matched:
                 Text("Full speed: this is the recorded build.").font(.caption2).foregroundStyle(.secondary)
             case .family(let file):
-                Text("Another version is installed (\(file)): code unchanged since \(image.build.package) runs from the image, the rest is emulated.")
+                Text("当前版本 \(file) 可复用 AOJIT 镜像中未改变的代码，其余部分由模拟器执行，因此显示“部分提速”。这是可运行的兼容状态，不是待更新；仓库当前版本也不保证与镜像记录版本完全一致。")
                     .font(.caption2).foregroundStyle(.secondary)
             case .mismatch:
-                Text("The installed file is not a version this image can serve, so it runs without AOJIT.")
+                Text("当前文件不在此镜像的兼容范围内，这个库暂不使用 AOJIT，但命令仍可正常运行。下面的安装操作只尝试安装仓库当前包，不保证会匹配镜像版本。")
+                    .font(.caption2).foregroundStyle(.secondary)
+            case .notInstalled:
+                Text("Shell Container 中未找到此模块。安装操作会尝试安装仓库当前包；若仓库没有可用版本，会显示 apk 的实际错误。")
                     .font(.caption2).foregroundStyle(.secondary)
             default:
                 EmptyView()
@@ -246,10 +255,10 @@ struct AOJITSettingsSection: View {
                 } label: {
                     if model.fixing == image.id {
                         HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在更新…") }
-                    } else if case .family = state {
-                        Text("更新 \(image.installPackageName ?? image.build.package)（当前兼容版本）")
+                    } else if case .notInstalled = state {
+                        Text("安装当前仓库版本：\(image.installPackageName ?? image.build.package)")
                     } else {
-                        Text("安装 \(image.installPackageName ?? image.build.package)")
+                        Text("尝试安装当前仓库版本：\(image.installPackageName ?? image.build.package)")
                     }
                 }
                 .buttonStyle(.bordered)
@@ -278,7 +287,7 @@ struct AOJITSettingsSection: View {
 
     private func needsFix(_ image: AOJITImage) -> Bool {
         switch model.states[image.id] {
-        case .notInstalled, .mismatch, .family: return true
+        case .notInstalled, .mismatch: return true
         default: return false
         }
     }

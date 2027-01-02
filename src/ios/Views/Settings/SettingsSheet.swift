@@ -152,9 +152,7 @@ struct SettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.row.helpers")
-                    Button {
-                        navPath.append(SettingsDestination.skills)
-                    } label: {
+                    NavigationLink(value: SettingsDestination.skills) {
                         Label {
                             Text(AppLocalized("Skills"))
                         } icon: {
@@ -165,12 +163,8 @@ struct SettingsSheet: View {
                                 .background(.blue, in: Circle())
                         }
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("settings.row.skills")
-                    Button {
-                        navPath.append(SettingsDestination.soul)
-                    } label: {
+                    NavigationLink(value: SettingsDestination.soul) {
                         Label {
                             Text(AppLocalized("Soul"))
                         } icon: {
@@ -181,8 +175,6 @@ struct SettingsSheet: View {
                                 .background(.pink, in: Circle())
                         }
                     }
-                    .buttonStyle(.plain)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("settings.row.soul")
                     NavigationLink(value: SettingsDestination.persona) {
                         Label {
