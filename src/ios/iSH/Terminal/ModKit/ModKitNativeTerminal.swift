@@ -34,7 +34,7 @@ extension AIChatViewModel {
             ? DeviceShellExecutor.workingDirectory
             : ModKitRuntime.nativeWorkingDirectory())
         let runAsRoot = root ?? (settings.privilege == .deviceRoot)
-        await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             ModKitNativeShell.execute(command,directory:workingDirectory,
                 root:runAsRoot,timeout:timeout ?? 900) { result in
                 let output=[result["stdout"] as? String ?? "",result["stderr"] as? String ?? "",result["error"] as? String ?? ""].filter{!$0.isEmpty}.joined(separator:"\n")
