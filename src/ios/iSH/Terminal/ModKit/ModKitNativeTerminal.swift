@@ -19,10 +19,10 @@ extension ModKitRuntime {
     }
 
     static func shellWorkingDirectory()->String {
-        switch AgentRunEnvironment.current {
-        case .app:
+        switch terminal.privilege {
+        case .appNative, .ishRoot:
             return terminal.workingDirectory
-        case .device, .hybrid:
+        case .device, .deviceRoot:
             return DeviceShellExecutor.workingDirectory
         }
     }
@@ -46,18 +46,30 @@ extension AIChatViewModel {
         let settings=ModKitRuntime.terminal
         guard settings.allowAIShell else {throw NSError(domain:"ModKitTerminal",code:1,userInfo:[NSLocalizedDescriptionKey:"AI 终端调用已关闭"])}
         guard settings.workingDirectory.hasPrefix("/"),!settings.workingDirectory.contains("\0") else {throw NSError(domain:"ModKitTerminal",code:2,userInfo:[NSLocalizedDescriptionKey:"工作目录不是有效绝对路径"])}
-        if settings.privilege != .ishRoot {
-            let result=await modKitNativeCommand(command,timeout:timeout)
+        switch settings.privilege {
+        case .appNative:
+            let result=await modKitNativeCommand(command,timeout:timeout,directory:ModKitRuntime.nativeWorkingDirectory(),root:false)
+            let output=ModKitRuntime.limitTerminalLines(result.output)
+            lineCallback(output)
+            return CommandResult(output:output,exitCode:result.code)
+        case .device, .deviceRoot:
+            let result=await modKitNativeCommand(command,timeout:timeout,directory:DeviceShellExecutor.workingDirectory,root:settings.privilege == .deviceRoot)
             let rootUnavailable=settings.privilege == .deviceRoot && (result.code == -1 || (result.code == 252 && result.output.contains("MODKIT_ROOT_IDENTITY_UNAVAILABLE")))
-            if !rootUnavailable {lineCallback(ModKitRuntime.limitTerminalLines(result.output));return CommandResult(output:ModKitRuntime.limitTerminalLines(result.output),exitCode:result.code)}
-            lineCallback("设备 Root 不可用，已回落 iSH Root。")
+            if !rootUnavailable {
+                let output=ModKitRuntime.limitTerminalLines(result.output)
+                lineCallback(output)
+                return CommandResult(output:output,exitCode:result.code)
+            }
+            let message="设备 Root 不可用；设备环境 Root 不会自动改用 iSH Root。请切换到 iSH Root 后再执行。"
+            lineCallback(message)
+            return CommandResult(output:message,exitCode:result.code)
+        case .ishRoot:
+            break
         }
-        // Apply persisted host grants before a shell command uses their paths.
-        if !ModKitRuntime.host.mounted.isEmpty {
-            try await modKitPrepareHostGuest()
-        }
+        // iSH Root uses the guest shell only. Host grants are not applied to
+        // the command route unless the user explicitly mounts them in iSH.
         let workingDirectory=ModKitRuntime.shellWorkingDirectory()
-        let script="cd "+ModKitRuntime.quoteShell(workingDirectory)+" 2>/dev/null || cd /var/root 2>/dev/null || cd / 2>/dev/null || true\n"+command
+        let script="cd "+ModKitRuntime.quoteShell(workingDirectory)+" 2>/dev/null || cd /root 2>/dev/null || cd / 2>/dev/null || true\n"+command
         let result=try await executeCommand(script,timeout:timeout,lineCallback:lineCallback,partialCallback:partialCallback)
         return CommandResult(output:ModKitRuntime.limitTerminalLines(result.output),exitCode:result.exitCode)
     }

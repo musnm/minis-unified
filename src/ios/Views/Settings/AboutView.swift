@@ -4,11 +4,9 @@ import UIKit
 #endif
 
 struct AboutView: View {
-    private let appVersion: String = {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "\(version) (\(build))"
-    }()
+    // Minis unified direct builds use a stable product label instead of the
+    // generic bundle build number, which otherwise appears as 1.1.6 (1).
+    private let appVersion = "1.1.6（musnm）"
 
     /// When this binary was built, from the executable's modification date.
     ///

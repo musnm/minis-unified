@@ -1751,12 +1751,19 @@ final class PermissionDeviceCapabilities: ObservableObject {
     }
 
     var effectiveSystemFileAccessStatus: String {
-        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        guard ModKitRuntime.host.level != .off else { return "宿主访问已关闭" }
-        guard let permission = hostAccessPermission else { return "未授权" }
-        switch permission {
-        case .readWrite: return systemFileWriteAvailable ? "当前放行读写" : "当前放行读写（设备写入探测失败）"
-        case .readOnly: return "当前放行只读"
+        switch ModKitRuntime.terminal.privilege {
+        case .appNative:
+            return "App 原生模式：不使用宿主系统文件"
+        case .ishRoot:
+            return "iSH Root：不使用宿主系统文件"
+        case .device, .deviceRoot:
+            guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+            guard ModKitRuntime.host.level != .off else { return "宿主访问已关闭" }
+            guard let permission = hostAccessPermission else { return "未授权" }
+            switch permission {
+            case .readWrite: return systemFileWriteAvailable ? "当前放行读写" : "当前放行读写（设备写入探测失败）"
+            case .readOnly: return "当前放行只读"
+            }
         }
     }
 
@@ -1774,16 +1781,21 @@ final class PermissionDeviceCapabilities: ObservableObject {
     var currentExecutionModeStatus: String {
         let mode = ModKitRuntime.terminal.privilege
         switch mode {
-        case .appNative, .ishRoot:
-            return mode.label
+        case .appNative:
+            return "App 原生权限：App 沙盒身份，不访问 iSH 或宿主系统"
+        case .ishRoot:
+            return "iSH Root：Alpine Linux Root，不访问宿主系统"
         case .device:
             return DeviceEnvironmentInfo.current.supportsDeviceShell && AgentRunEnvironment.hostAccessEnabled
-                ? mode.label : "App 原生权限（设备环境未生效）"
+                ? "设备环境：普通设备身份，使用已授权宿主范围"
+                : "设备环境未生效：宿主访问或设备 shell 不可用"
         case .deviceRoot:
             guard DeviceEnvironmentInfo.current.supportsDeviceShell && AgentRunEnvironment.hostAccessEnabled else {
-                return "App 原生权限（设备环境未生效）"
+                return "设备环境 Root 未生效：宿主访问或设备 shell 不可用"
             }
-            return rootExecutionAvailable ? mode.label : "设备环境（Root 不可用）"
+            return rootExecutionAvailable
+                ? "设备环境 Root：Root persona，使用已授权宿主范围"
+                : "设备环境 Root：Root persona 不可用"
         }
     }
 

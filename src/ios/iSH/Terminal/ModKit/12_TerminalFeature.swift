@@ -19,10 +19,14 @@ public enum MMKTerminalPrivilege: String, CaseIterable, Identifiable {
 
     public var detail: String {
         switch self {
-        case .appNative: return "使用当前 App 身份运行原生命令，受 iOS 沙盒限制。"
-        case .ishRoot: return "在应用内 Linux 环境以 Root 运行；不会获得 iOS 系统文件权限。"
-        case .device: return "在真实 iOS 设备环境运行，不提升为 Root。"
-        case .deviceRoot: return "在真实 iOS 设备环境以 Root persona 运行，依赖已检测到的设备能力。"
+        case .appNative:
+            return "执行位置：App 自身沙盒。身份：App 当前用户。可访问 App 文件；不能访问 iSH Linux 或 iOS 宿主系统。"
+        case .ishRoot:
+            return "执行位置：App 内 Alpine Linux。身份：Linux Root。可访问 iSH 根文件系统；宿主目录只能通过已授权挂载访问，不是 iOS Root。"
+        case .device:
+            return "执行位置：真实 iOS 宿主 shell。身份：普通设备身份。可访问范围由宿主访问授权决定，不提升为 Root。"
+        case .deviceRoot:
+            return "执行位置：真实 iOS 宿主 shell。身份：Root persona。可访问范围由宿主授权和 Root 能力共同决定；Root 不可用时命令会失败。"
         }
     }
 }

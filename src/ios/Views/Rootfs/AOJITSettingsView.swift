@@ -38,24 +38,52 @@ final class AOJITSettingsModel: ObservableObject {
         }
     }
 
-    /// Install the build the image was recorded from with apk, then re-check.
-    /// Only called from the confirmation dialog (AOJITSettingsSection).
-    func fix(_ image: AOJITImage) {
-        guard image.apkSpec != nil, fixing == nil else { return }
-        guard ISHKernel.shared.isBooted else {
-            fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
-            return
+    /// Start the Shell Container on demand. Rootfs Management can be opened
+    /// before the terminal has ever been used, so an install action must not
+    /// silently stop at `isBooted == false`.
+    private nonisolated static func ensureShellContainerBooted() throws {
+        if ISHKernel.isShellRuntimeDisabledForDiagnostics() {
+            throw NSError(domain: "AOJIT", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "Shell Container 已被诊断设置关闭"])
         }
+        if ISHKernel.shared.isBooted { return }
+        try RootfsManager.shared.installIfNeeded()
+        let status = ISHKernel.shared.boot(withRootPath: RootfsManager.shared.rootfsPath.path)
+        guard status >= 0 else {
+            throw NSError(domain: "AOJIT", code: Int(status),
+                          userInfo: [NSLocalizedDescriptionKey: "Shell Container 启动失败（\(status)）"])
+        }
+        RootfsManager.shared.applyDefaultMountOverlay()
+        NetworkMountActivator.activateAll()
+        MinisFsRouter.shared.installHook()
+    }
+
+    /// Update the current compatible package with apk, then re-check.
+    /// The recorded AOJIT build is a matching reference, not an install pin.
+    func fix(_ image: AOJITImage) {
+        guard image.installPackageName != nil, fixing == nil else { return }
         fixing = image.id
         fixError = nil
+        fixNotice = nil
         Task.detached(priority: .userInitiated) {
-            let command = image.installCommand + " 2>&1"
-            let result = ISHShellExecutor.executeCommandSync(command, timeout: 900, lineCallback: nil)
+            var output = ""
+            var exitCode = -1
+            do {
+                try Self.ensureShellContainerBooted()
+                let result = ISHShellExecutor.executeCommandSync(
+                    image.installCommand + " 2>&1", timeout: 900, lineCallback: nil)
+                output = result.output
+                exitCode = Int(result.exitCode)
+            } catch {
+                output = error.localizedDescription
+            }
+            let tail = output.split(separator: "\n").suffix(8).joined(separator: "\n")
             await MainActor.run {
                 self.fixing = nil
-                if result.exitCode != 0 {
-                    let tail = result.output.split(separator: "\n").suffix(3).joined(separator: "\n")
-                    self.fixError = AppLocalized("\(image.installCommand) failed: \(tail)")
+                if exitCode == 0 {
+                    self.fixNotice = "已更新 \(image.installPackageName ?? image.build.package)，正在重新检查 AOJIT 状态。"
+                } else {
+                    self.fixError = "AOJIT 更新失败：\n\(tail.isEmpty ? "没有返回错误信息" : tail)"
                 }
                 self.refresh()
             }
@@ -69,10 +97,6 @@ final class AOJITSettingsModel: ObservableObject {
     /// AOJITRestore/restore.sh; see its header for the safety steps.
     func restore(_ image: AOJITImage) {
         guard !image.restorePackages.isEmpty, fixing == nil else { return }
-        guard ISHKernel.shared.isBooted else {
-            fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
-            return
-        }
         guard let bundled = Bundle.main.url(forResource: "AOJITRestore", withExtension: nil) else {
             fixError = AppLocalized("The bundled packages are missing from this build of the app.")
             return
@@ -87,6 +111,7 @@ final class AOJITSettingsModel: ObservableObject {
             var code: Int32 = -1
             var output = ""
             do {
+                try Self.ensureShellContainerBooted()
                 try RootfsManager.shared.stageFiles(from: bundled, toLinuxDir: stage)
                 // rm from inside the guest so meta.db drops the staged files too.
                 let result = ISHShellExecutor.executeCommandSync(
@@ -118,8 +143,6 @@ final class AOJITSettingsModel: ObservableObject {
 /// Section shown in Rootfs Management (the Shell Container screen).
 struct AOJITSettingsSection: View {
     @StateObject private var model = AOJITSettingsModel()
-    /// The module whose Fix is waiting for the user to confirm it.
-    @State private var pendingFix: AOJITImage?
     /// The core module whose restore is waiting for the user to confirm it.
     @State private var pendingRestore: AOJITImage?
 
@@ -152,20 +175,8 @@ struct AOJITSettingsSection: View {
             }
         }
         .onAppear { if model.enabled { model.refresh() } }
-        // [T-aojit-fix-confirm] Fix runs `apk add <pkg>=<version>` in the
-        // user's container, which can replace (even downgrade) an installed
-        // package. Say exactly what will be installed and let the user confirm.
-        .confirmationDialog(
-            pendingFix.map { AppLocalized("Install \($0.build.package)?") } ?? "",
-            isPresented: Binding(get: { pendingFix != nil }, set: { if !$0 { pendingFix = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingFix
-        ) { image in
-            Button("Install \(image.build.package)") { model.fix(image) }
-            Button("Cancel", role: .cancel) {}
-        } message: { image in
-            Text("Runs “\(image.installCommand)” in the Shell Container. Python extension images install the current compatible python3 package together so apk can resolve its dependencies. Other packages are not changed.")
-        }
+        // Package updates run directly from the row. They use the current
+        // repository package and show progress/error in this section.
         // [T-aojit-restore] Plan B for a core package: a warning, not a plain
         // confirmation. The destructive button is the only way to start it.
         .alert(
@@ -231,14 +242,14 @@ struct AOJITSettingsSection: View {
             }
             if image.apkSpec != nil, needsFix(image) {
                 Button {
-                    pendingFix = image
+                    model.fix(image)
                 } label: {
                     if model.fixing == image.id {
-                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Installing…") }
+                        HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在更新…") }
                     } else if case .family = state {
-                        Text("Install \(image.build.package) for full speed")
+                        Text("更新 \(image.installPackageName ?? image.build.package)（当前兼容版本）")
                     } else {
-                        Text("Fix: install \(image.build.package)")
+                        Text("安装 \(image.installPackageName ?? image.build.package)")
                     }
                 }
                 .buttonStyle(.bordered)

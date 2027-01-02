@@ -184,7 +184,7 @@ struct OffloadPermissionSettingsView: View {
             }
             Section {
                 capabilityRow("终端执行模式", value: device.currentExecutionModeStatus)
-                capabilityRow("宿主访问", value: device.effectiveHostAccessStatus)
+                capabilityRow("宿主访问授权", value: device.effectiveHostAccessStatus)
                 capabilityRow("系统文件实际放行", value: device.effectiveSystemFileAccessStatus)
                 NavigationLink(value: SettingsDestination.terminalSettings) {
                     Label("调整终端执行模式", systemImage: "terminal")

@@ -312,6 +312,11 @@ final class DevicePackagesStore: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        let mode = UserDefaults.standard.string(forKey: "terminal.privilege") ?? "appNative"
+        guard mode == "device" || mode == "deviceRoot" || mode == "systemRoot" else {
+            availability = .noDeviceShell
+            return
+        }
         checkAvailability()
     }
 
@@ -319,6 +324,11 @@ final class DevicePackagesStore: ObservableObject {
     /// check spawns a shell, so both run off the main thread.
     func checkAvailability() {
         guard !isChecking else { return }
+        let mode = UserDefaults.standard.string(forKey: "terminal.privilege") ?? "appNative"
+        guard mode == "device" || mode == "deviceRoot" || mode == "systemRoot" else {
+            availability = .noDeviceShell
+            return
+        }
         isChecking = true
         if availability != .available { availability = .checking }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -926,6 +936,7 @@ struct DevicePackagesView: View {
     @StateObject private var store = DevicePackagesStore()
     @StateObject private var operation = DevicePackageOperation()
     @ObservedObject private var deviceEnvironment = DeviceEnvironmentObserver.shared
+    @ObservedObject private var terminal = ModKitRuntime.terminal
     @State private var tab: Tab = .installed
     @State private var installedFilter = ""
     @State private var repoQuery = ""
@@ -980,6 +991,9 @@ struct DevicePackagesView: View {
             .onChange(of: deviceEnvironment.info.supportsDeviceShell) { _ in
                 store.checkAvailability()
             }
+            .onChange(of: terminal.privilege) { _ in
+                store.checkAvailability()
+            }
             .modifier(DevicePackageOperationHost(operation: operation))
     }
 
@@ -996,7 +1010,7 @@ struct DevicePackagesView: View {
             }
             .frame(maxWidth: .infinity)
         case .noDeviceShell:
-            unavailableView(AppLocalized("Package management runs dpkg and apt in the device's own shell, which is only available when Minis is installed on a jailbroken device. This install runs in the normal app sandbox."))
+            unavailableView("设备包管理只在“设备环境”或“设备环境 Root”下运行。当前终端模式不会调用真实设备 shell，请先到终端设置切换模式。")
         case .noShellBinary:
             unavailableView(AppLocalized("This device has no shell binary (for example a TrollStore install without a jailbreak), so package commands cannot run."))
         case .noPackageManager:

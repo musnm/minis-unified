@@ -67,15 +67,21 @@ struct AOJITImage: Identifiable, Equatable {
     /// Where the runtime reports the recorded build.
     var recordedPath: String { build.path ?? module }
 
-    /// Python extension images are all files from the python3 package. Pinning
-    /// one historical build here makes apk try to downgrade the whole Python
-    /// dependency graph and is the cause of the select/socket install failure.
+    /// Package name to install from the current repository. `apkSpec` keeps
+    /// the recorded build for AOJIT matching, but it must not pin an install
+    /// to that historical version: mirrors may have moved on and the old pin
+    /// can make apk reject the whole dependency graph.
+    var installPackageName: String? {
+        guard let apkSpec else { return nil }
+        return apkSpec.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init)
+    }
+
+    /// Install the current compatible package from the configured Alpine
+    /// repository. This is an update/fix operation, not a forced downgrade to
+    /// the build used when the image was recorded.
     var installCommand: String {
-        if name == "Python" || name.hasPrefix("Python ") {
-            return "apk update && apk add --no-cache --force-broken-world python3"
-        }
-        guard let apkSpec else { return "" }
-        return "apk add \(apkSpec)"
+        guard let package = installPackageName else { return "" }
+        return "apk update && apk add --no-cache --force-broken-world \(package)"
     }
 
     /// Whether a module file name belongs to this image's family.

@@ -62,6 +62,20 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
     /// Effective environment. Clamped to `.app` when the device has no
     /// jailbreak/TrollStore marker or host access is disabled.
     static var current: AgentRunEnvironment {
+        // The terminal settings page is the single source of truth. Keep the
+        // old environment key as a fallback for installs from before the
+        // unified four-mode picker existed.
+        if let privilege = UserDefaults.standard.string(forKey: "terminal.privilege") {
+            switch privilege {
+            case "device", "deviceRoot", "systemRoot":
+                guard hostAccessEnabled, DeviceEnvironmentInfo.current.supportsDeviceShell else { return .app }
+                return .device
+            case "appNative", "ishRoot":
+                return .app
+            default:
+                break
+            }
+        }
         let stored = UserDefaults.standard.string(forKey: key) ?? app.rawValue
         let parsed = AgentRunEnvironment(rawValue: stored) ?? .app
         guard parsed != .app else { return .app }
@@ -167,7 +181,7 @@ struct ToolsSettingsView: View {
             // effective mode so a second picker cannot contradict it.
             Section {
                 HStack(spacing: 10) {
-                    Image(systemName: ModKitRuntime.terminal.privilege == .ishRoot ? "shippingbox.fill" : "iphone")
+                    Image(systemName: terminalPrivilegeIcon)
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
                         .frame(width: 22)
@@ -346,6 +360,15 @@ struct ToolsSettingsView: View {
 
     /// [T-device-shell] Options the picker may show on this device.
     private var environmentOptions: [AgentRunEnvironment] { AgentRunEnvironment.availableCases }
+
+    private var terminalPrivilegeIcon: String {
+        switch ModKitRuntime.terminal.privilege {
+        case .appNative: return "person.fill"
+        case .ishRoot: return "shippingbox.fill"
+        case .device: return "iphone"
+        case .deviceRoot: return "lock.shield.fill"
+        }
+    }
 
     /// Detected markers (or the reason there are none) plus what the selected
     /// mode actually does — the two things a user needs to choose safely.
@@ -947,12 +970,34 @@ struct ModelOptimizationModePicker: View {
 /// Manual native device shell console using the same executor as the agent.
 struct DeviceShellConsoleView: View {
     @ObservedObject private var environmentObserver = DeviceEnvironmentObserver.shared
+    @ObservedObject private var terminal = ModKitRuntime.terminal
     @State private var command = ""
     @State private var transcript = ""
     @State private var running = false
     @State private var resolvedShell: String?
 
     var body: some View {
+        if terminal.privilege == .appNative || terminal.privilege == .ishRoot {
+            VStack(spacing: 16) {
+                Image(systemName: terminal.privilege == .ishRoot ? "shippingbox.fill" : "person.fill")
+                    .font(.system(size: 34))
+                    .foregroundColor(.secondary)
+                Text("当前为\(terminal.privilege.label)，设备终端不会执行宿主命令。")
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.secondary)
+                Text("请在终端设置中切换到“设备环境”或“设备环境 Root”后再使用此页面。")
+                    .font(.caption)
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.secondary)
+            }
+            .padding(24)
+            .navigationTitle(AppLocalized("Device Terminal"))
+        } else {
+            deviceShellBody
+        }
+    }
+
+    private var deviceShellBody: some View {
         VStack(spacing: 0) {
             ScrollView {
                 Text(transcript.isEmpty ? header : transcript)
