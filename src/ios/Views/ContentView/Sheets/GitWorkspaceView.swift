@@ -333,9 +333,19 @@ struct GitWorkspaceView: View {
     private var content: some View {
         List {
             Section(header: Text(AppLocalized("Credentials"))) {
-                NavigationLink(destination: GitHubTokenView(onChange: { model.refreshTokenState() })) {
+                NavigationLink(destination: MMKGitHubSettingsView(service: ModKitRuntime.github)
+                    .onDisappear { model.refreshTokenState() }) {
                     HStack {
-                        Label(AppLocalized("GitHub Token"), systemImage: "key.fill")
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(AppLocalized("GitHub Token"))
+                                Text("与 GitHub 连接页面共用")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "key.fill")
+                        }
                         Spacer()
                         Text(model.hasToken ? AppLocalized("Saved") : AppLocalized("Not set"))
                             .foregroundColor(.secondary)

@@ -67,6 +67,17 @@ struct AOJITImage: Identifiable, Equatable {
     /// Where the runtime reports the recorded build.
     var recordedPath: String { build.path ?? module }
 
+    /// Python extension images are all files from the python3 package. Pinning
+    /// one historical build here makes apk try to downgrade the whole Python
+    /// dependency graph and is the cause of the select/socket install failure.
+    var installCommand: String {
+        if name == "Python" || name.hasPrefix("Python ") {
+            return "apk update && apk add --no-cache --force-broken-world python3"
+        }
+        guard let apkSpec else { return "" }
+        return "apk add \(apkSpec)"
+    }
+
     /// Whether a module file name belongs to this image's family.
     func servesFamily(_ fileName: String) -> Bool {
         fnmatch(family, fileName, 0) == 0

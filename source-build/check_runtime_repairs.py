@@ -137,7 +137,9 @@ assert 'host.permission(for: "/")' in permission_manager
 assert "inspectCurrentProcessEntitlements" in permission_manager
 permission_view = (ios / "Views/Settings/OffloadPermissionSettingsView.swift").read_text()
 assert "filter { $0.showInSettings && $0.category == .privacy }" in permission_view
-assert 'Toggle("以 Root 身份运行设备命令"' in permission_view
+assert 'Text("当前生效权限")' in permission_view
+assert "effectiveSystemFileAccessStatus" in permission_manager
+assert "currentExecutionModeStatus" in permission_manager
 assert "signatureEntitlementSummary" in permission_view
 assert '"Read-only"' not in permission_view
 settings = (ios / "Views/Settings/SettingsSheet.swift").read_text()

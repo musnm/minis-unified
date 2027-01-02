@@ -28,10 +28,15 @@ extension ModKitRuntime {
     }
 }
 extension AIChatViewModel {
-    @MainActor func modKitNativeCommand(_ command:String,timeout:TimeInterval?) async -> (output:String,code:Int) {
+    @MainActor func modKitNativeCommand(_ command:String,timeout:TimeInterval?,directory:String? = nil,root:Bool? = nil) async -> (output:String,code:Int) {
+        let settings = ModKitRuntime.terminal
+        let workingDirectory = directory ?? (settings.privilege == .device || settings.privilege == .deviceRoot
+            ? DeviceShellExecutor.workingDirectory
+            : ModKitRuntime.nativeWorkingDirectory())
+        let runAsRoot = root ?? (settings.privilege == .deviceRoot)
         await withCheckedContinuation { continuation in
-            ModKitNativeShell.execute(command,directory:ModKitRuntime.nativeWorkingDirectory(),
-                root:ModKitRuntime.terminal.privilege == .systemRoot,timeout:timeout ?? 900) { result in
+            ModKitNativeShell.execute(command,directory:workingDirectory,
+                root:runAsRoot,timeout:timeout ?? 900) { result in
                 let output=[result["stdout"] as? String ?? "",result["stderr"] as? String ?? "",result["error"] as? String ?? ""].filter{!$0.isEmpty}.joined(separator:"\n")
                 continuation.resume(returning:(output,(result["exitCode"] as? NSNumber)?.intValue ?? -1))
             }
@@ -43,9 +48,9 @@ extension AIChatViewModel {
         guard settings.workingDirectory.hasPrefix("/"),!settings.workingDirectory.contains("\0") else {throw NSError(domain:"ModKitTerminal",code:2,userInfo:[NSLocalizedDescriptionKey:"工作目录不是有效绝对路径"])}
         if settings.privilege != .ishRoot {
             let result=await modKitNativeCommand(command,timeout:timeout)
-            let rootUnavailable=settings.privilege == .systemRoot && (result.code == -1 || (result.code == 252 && result.output.contains("MODKIT_ROOT_IDENTITY_UNAVAILABLE")))
+            let rootUnavailable=settings.privilege == .deviceRoot && (result.code == -1 || (result.code == 252 && result.output.contains("MODKIT_ROOT_IDENTITY_UNAVAILABLE")))
             if !rootUnavailable {lineCallback(ModKitRuntime.limitTerminalLines(result.output));return CommandResult(output:ModKitRuntime.limitTerminalLines(result.output),exitCode:result.code)}
-            lineCallback("系统 Root 不可用，已回落 iSH Root。")
+            lineCallback("设备 Root 不可用，已回落 iSH Root。")
         }
         // Apply persisted host grants before a shell command uses their paths.
         if !ModKitRuntime.host.mounted.isEmpty {

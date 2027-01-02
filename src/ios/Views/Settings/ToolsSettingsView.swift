@@ -47,19 +47,26 @@ enum AgentRunEnvironment: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Host access is the gate for the real-device environment. A restored
+    /// device selection becomes App environment while host access is off.
+    static var hostAccessEnabled: Bool {
+        UserDefaults.standard.string(forKey: "reverse.hostAccess.level") != "off"
+    }
+
     /// Options the picker may offer on this device.
     static var availableCases: [AgentRunEnvironment] {
-        DeviceEnvironmentInfo.current.supportsDeviceShell ? allCases : [.app]
+        guard hostAccessEnabled else { return [.app] }
+        return DeviceEnvironmentInfo.current.supportsDeviceShell ? allCases : [.app]
     }
 
     /// Effective environment. Clamped to `.app` when the device has no
-    /// jailbreak/TrollStore marker, which is also what keeps App Store builds
-    /// exactly as they were.
+    /// jailbreak/TrollStore marker or host access is disabled.
     static var current: AgentRunEnvironment {
         let stored = UserDefaults.standard.string(forKey: key) ?? app.rawValue
         let parsed = AgentRunEnvironment(rawValue: stored) ?? .app
         guard parsed != .app else { return .app }
-        return DeviceEnvironmentInfo.current.supportsDeviceShell ? parsed : .app
+        guard hostAccessEnabled, DeviceEnvironmentInfo.current.supportsDeviceShell else { return .app }
+        return parsed
     }
 
     /// True when shell_execute may reach the device at all (device or hybrid).
@@ -155,34 +162,21 @@ struct ToolsSettingsView: View {
                 Text(accelFooter)
             }
 
-            // [T-device-shell] Where shell_execute runs. The device options are
-            // offered ONLY when a jailbreak / TrollStore marker was detected;
-            // otherwise the row states plainly that the app environment is the
-            // only one, and `AgentRunEnvironment.current` clamps a stored
-            // device/hybrid value back to `.app` on read.
+            // The terminal page is the single control for AI terminal calls,
+            // device environment and device Root. This row only reports the
+            // effective mode so a second picker cannot contradict it.
             Section {
-                if environmentOptions.count > 1 {
-                    Picker(selection: $runEnvironment) {
-                        ForEach(environmentOptions) { option in
-                            Text(option.displayName).tag(option.rawValue)
-                        }
-                    } label: {
-                        Text("运行环境")
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: "iphone")
-                            .font(.system(size: 14))
+                HStack(spacing: 10) {
+                    Image(systemName: ModKitRuntime.terminal.privilege == .ishRoot ? "shippingbox.fill" : "iphone")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ModKitRuntime.terminal.privilege.label)
+                        Text(ModKitRuntime.terminal.privilege.detail)
+                            .font(.caption)
                             .foregroundColor(.secondary)
-                            .frame(width: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(AgentRunEnvironment.app.displayName)
-                            Text(DeviceEnvironmentInfo.isDetectionComplete ? "未检测到越狱或 TrollStore 标记" : "正在检测运行环境…")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 NavigationLink(value: SettingsDestination.terminalSettings) {
@@ -240,7 +234,7 @@ struct ToolsSettingsView: View {
             } header: {
                 Text("运行环境")
             } footer: {
-                Text(environmentFooter)
+                Text("终端执行模式由“终端设置”统一控制。宿主访问关闭时，设备环境自动回落到 App 环境；设备能力检测只说明设备具备什么，不会单独授予访问权限。")
             }
 
             toolLoadingSection
@@ -327,6 +321,12 @@ struct ToolsSettingsView: View {
 
     @MainActor
     private func refreshJITState(showSetupIfUnavailable: Bool = false) async {
+        // Try the real installer before reading the state. This matters after a
+        // debugger attaches while iSH is already booted: the old guard only
+        // claimed the opportunity before boot and left the region uninstalled.
+        if accelMode == LinuxAcceleration.jit {
+            JITBootstrap.claimIfPossible()
+        }
         // The native capability checks may perform a memory self-test and take
         // a kernel lock. Keep them off the main actor so navigation stays live.
         let state = await Task.detached(priority: .utility) {
@@ -691,8 +691,7 @@ enum JITBootstrap {
     static func claimIfPossible() {
 #if !targetEnvironment(simulator)
         ISHKernel.setJITTrapServicerExpected(isStikDebugInstalled)
-        guard LinuxAcceleration.isJIT, !ISHKernel.shared.isBooted,
-              !ISHKernel.jitRegionClaimed() else { return }
+        guard LinuxAcceleration.isJIT, !ISHKernel.jitRegionClaimed() else { return }
         ISHKernel.installJITRegionIfEnabled()
 #endif
     }

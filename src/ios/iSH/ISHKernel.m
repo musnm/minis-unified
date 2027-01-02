@@ -4262,10 +4262,9 @@ static const char **xnet_c_strings(NSArray<NSString *> *list, NSMutableArray *ke
         if (atomic_load(&g_jit_region_claimed)) return YES;
         NSString *mode = [[NSUserDefaults standardUserDefaults] stringForKey:@"agent.linux.acceleration.mode"];
         if (![mode isEqualToString:@"jit"]) return NO;
-        if (!ish_os_enforces_txm() && [self jitSelfMapAvailable]) {
-            atomic_store(&g_jit_region_claimed, true);
-            return YES;
-        }
+        // A self-map capability is only a probe. It must still go through the
+        // same installer so libish receives the RX/RW aliases and the installed
+        // state reflects a real translator region.
         NSInteger mb = [[NSUserDefaults standardUserDefaults] integerForKey:@"agent.jit.regionMB"];
         if (mb < 16 || mb > 112) mb = 64;
         NSString *reason = nil;

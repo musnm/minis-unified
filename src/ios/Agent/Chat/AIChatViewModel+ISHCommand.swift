@@ -868,7 +868,10 @@ enum DeviceRootExecution {
     static let enabledKey = "agent.device.runAsRoot"
 
     static var isEnabled: Bool {
-        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+        let mode = UserDefaults.standard.string(forKey: "terminal.privilege")
+        if mode == "deviceRoot" || mode == "systemRoot" { return true }
+        if mode != nil { return false }
+        return UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? false
     }
 
     private static let lock = NSLock()

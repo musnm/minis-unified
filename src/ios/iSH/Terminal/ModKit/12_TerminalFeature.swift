@@ -2,22 +2,75 @@ import Foundation
 import Combine
 
 public enum MMKTerminalPrivilege: String, CaseIterable, Identifiable {
-    case appNative, ishRoot, systemRoot
+    case appNative
+    case ishRoot
+    case device
+    case deviceRoot
+
     public var id: String { rawValue }
     public var label: String {
-        switch self { case .appNative: return "App 原生权限"; case .ishRoot: return "iSH Root"; case .systemRoot: return "系统 Root（实验性）" }
+        switch self {
+        case .appNative: return "App 原生权限"
+        case .ishRoot: return "iSH Root"
+        case .device: return "设备环境"
+        case .deviceRoot: return "设备环境 Root"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .appNative: return "使用当前 App 身份运行原生命令，受 iOS 沙盒限制。"
+        case .ishRoot: return "在应用内 Linux 环境以 Root 运行；不会获得 iOS 系统文件权限。"
+        case .device: return "在真实 iOS 设备环境运行，不提升为 Root。"
+        case .deviceRoot: return "在真实 iOS 设备环境以 Root persona 运行，依赖已检测到的设备能力。"
+        }
     }
 }
 @MainActor public final class MMKTerminalSettings: ObservableObject {
     private let defaults: UserDefaults
-    @Published public var privilege: MMKTerminalPrivilege { didSet { defaults.set(privilege.rawValue, forKey: "terminal.privilege") } }
+    @Published public var privilege: MMKTerminalPrivilege {
+        didSet {
+            defaults.set(privilege.rawValue, forKey: "terminal.privilege")
+            syncLegacyEnvironment(privilege)
+        }
+    }
     @Published public var allowAIShell: Bool { didSet { defaults.set(allowAIShell, forKey: "terminal.allowAIShell") } }
     @Published public var workingDirectory: String { didSet { defaults.set(workingDirectory, forKey: "terminal.workingDir") } }
     @Published public var maxOutputLines: Int { didSet { defaults.set(maxOutputLines, forKey: "terminal.maxOutputLines") } }
+    private func syncLegacyEnvironment(_ value: MMKTerminalPrivilege) {
+        let environment: String
+        switch value {
+        case .device, .deviceRoot: environment = "device"
+        case .appNative, .ishRoot: environment = "app"
+        }
+        defaults.set(environment, forKey: "agent.run.environment")
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let selectedPrivilege = MMKTerminalPrivilege(rawValue: defaults.string(forKey: "terminal.privilege") ?? "appNative") ?? .appNative
+        let storedPrivilege = defaults.string(forKey: "terminal.privilege")
+        let selectedPrivilege: MMKTerminalPrivilege
+        switch storedPrivilege {
+        case "systemRoot":
+            // Older builds called the real-device Root mode systemRoot.
+            selectedPrivilege = .deviceRoot
+        case "deviceRoot":
+            selectedPrivilege = .deviceRoot
+        case "device":
+            selectedPrivilege = .device
+        case "ishRoot":
+            selectedPrivilege = .ishRoot
+        default:
+            // Migrate the old, separate environment picker into the single
+            // execution-mode control. A missing value keeps the App-native
+            // default used by new installs.
+            let oldEnvironment = defaults.string(forKey: "agent.run.environment")
+            selectedPrivilege = (oldEnvironment == "device" || oldEnvironment == "hybrid") ? .device : .appNative
+        }
         privilege = selectedPrivilege
+        defaults.set(selectedPrivilege.rawValue, forKey: "terminal.privilege")
+        defaults.set((selectedPrivilege == .device || selectedPrivilege == .deviceRoot) ? "device" : "app",
+                     forKey: "agent.run.environment")
         allowAIShell = defaults.object(forKey: "terminal.allowAIShell") as? Bool ?? true
         // /root belongs to the iSH guest, not the native rootless iOS host.
         let savedDirectory = defaults.string(forKey: "terminal.workingDir")

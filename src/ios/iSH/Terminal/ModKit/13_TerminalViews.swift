@@ -18,13 +18,13 @@ import SwiftUI
                                 .foregroundColor(settings.privilege == privilege ? .accentColor : .secondary)
                             VStack(alignment: .leading, spacing: 4) {
                                 Label(privilege.label, systemImage: symbol(privilege)).foregroundColor(.primary)
-                                Text(explanation(privilege)).font(.caption).foregroundColor(.secondary)
+                                Text(privilege.detail).font(.caption).foregroundColor(.secondary)
                             }
                         }.padding(.vertical, 4)
                     }.buttonStyle(.plain)
                 }
             } header: { Text("权限档位") }
-            footer: { Text("控制终端命令以什么身份执行。系统 Root 依赖越狱环境的平台签名标志，若不可用会自动回落至 iSH Root。") }
+            footer: { Text("这里是终端执行模式的唯一入口。它同时决定 AI 终端和设备终端使用的运行环境；设备 Root 依赖已检测到的 Root persona 能力。") }
             Section {
                 Toggle(isOn: $settings.allowAIShell) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -77,13 +77,12 @@ import SwiftUI
         }
     }
     private func symbol(_ value:MMKTerminalPrivilege)->String {
-        switch value {case .appNative:return "person.fill";case .ishRoot:return "person.badge.key.fill";case .systemRoot:return "crown.fill"}
-    }
-    private func explanation(_ value:MMKTerminalPrivilege)->String {
         switch value {
-        case .appNative:return "以当前应用身份运行，只能访问沙盒与已挂载的目录。最安全。"
-        case .ishRoot:return "在 iSH 模拟环境中以 root 运行，可读写整个 Alpine 根文件系统；对读写挂载的宿主目录同样可写。"
-        case .systemRoot:return "尝试通过越狱环境获取真实 iOS root，可访问沙盒外的系统路径。依赖平台签名标志，可能失败。"
+        case .appNative: return "person.fill"
+        case .ishRoot: return "shippingbox.fill"
+        case .device: return "iphone"
+        case .deviceRoot: return "lock.shield.fill"
         }
     }
+
 }

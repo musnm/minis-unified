@@ -129,7 +129,8 @@ enum DevicePackageShell {
                     handle: DeviceShellProcessHandle,
                     onLine: ((String) -> Void)? = nil,
                     completion: @escaping (DeviceShellExecutor.Result) -> Void) {
-        let root = UserDefaults.standard.string(forKey: "terminal.privilege") == "systemRoot"
+        let storedMode = UserDefaults.standard.string(forKey: "terminal.privilege")
+        let root = storedMode == "deviceRoot" || storedMode == "systemRoot"
         let directory = DeviceShellExecutor.workingDirectory
         ModKitNativeShell.execute(command, directory: directory, root: root, timeout: timeout) { result in
             let output = [result["stdout"] as? String ?? "",

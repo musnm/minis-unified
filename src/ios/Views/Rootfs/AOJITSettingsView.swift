@@ -41,7 +41,7 @@ final class AOJITSettingsModel: ObservableObject {
     /// Install the build the image was recorded from with apk, then re-check.
     /// Only called from the confirmation dialog (AOJITSettingsSection).
     func fix(_ image: AOJITImage) {
-        guard let spec = image.apkSpec, fixing == nil else { return }
+        guard image.apkSpec != nil, fixing == nil else { return }
         guard ISHKernel.shared.isBooted else {
             fixError = AppLocalized("The Shell Container is not running yet. Open the terminal once, then try again.")
             return
@@ -49,12 +49,13 @@ final class AOJITSettingsModel: ObservableObject {
         fixing = image.id
         fixError = nil
         Task.detached(priority: .userInitiated) {
-            let result = ISHShellExecutor.executeCommandSync("apk add \(spec) 2>&1", timeout: 600, lineCallback: nil)
+            let command = image.installCommand + " 2>&1"
+            let result = ISHShellExecutor.executeCommandSync(command, timeout: 900, lineCallback: nil)
             await MainActor.run {
                 self.fixing = nil
                 if result.exitCode != 0 {
                     let tail = result.output.split(separator: "\n").suffix(3).joined(separator: "\n")
-                    self.fixError = AppLocalized("apk add \(spec) failed: \(tail)")
+                    self.fixError = AppLocalized("\(image.installCommand) failed: \(tail)")
                 }
                 self.refresh()
             }
@@ -163,7 +164,7 @@ struct AOJITSettingsSection: View {
             Button("Install \(image.build.package)") { model.fix(image) }
             Button("Cancel", role: .cancel) {}
         } message: { image in
-            Text("Runs “apk add \(image.apkSpec ?? "")” in the Shell Container. If another version of \(image.name) is installed, it is replaced with this one, which may be older. Other packages are not changed.")
+            Text("Runs “\(image.installCommand)” in the Shell Container. Python extension images install the current compatible python3 package together so apk can resolve its dependencies. Other packages are not changed.")
         }
         // [T-aojit-restore] Plan B for a core package: a warning, not a plain
         // confirmation. The destructive button is the only way to start it.
@@ -212,8 +213,8 @@ struct AOJITSettingsSection: View {
                 }
             }
             // Plan B only when the installed file is not in the family at all.
-            if !image.restorePackages.isEmpty, case .mismatch = state {
-                Text("You can put back the build bundled with Minis.")
+            if !image.restorePackages.isEmpty, Self.canRestoreBundled(state) {
+                Text("You can put back the build bundled with Minis for full image matching.")
                     .font(.caption2).foregroundStyle(.secondary)
                 Button(role: .destructive) {
                     pendingRestore = image
@@ -255,6 +256,13 @@ struct AOJITSettingsSection: View {
         if part < whole { p = min(p, 99) }
         if part > 0 { p = max(p, 1) }
         return "\(p)%"
+    }
+
+    private static func canRestoreBundled(_ state: AOJITModuleState) -> Bool {
+        switch state {
+        case .mismatch, .family: return true
+        default: return false
+        }
     }
 
     private func needsFix(_ image: AOJITImage) -> Bool {

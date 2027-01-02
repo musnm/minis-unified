@@ -1745,9 +1745,46 @@ final class PermissionDeviceCapabilities: ObservableObject {
 
     var systemFileAccessStatus: String {
         guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
-        if systemFileReadAvailable && systemFileWriteAvailable { return "读写可用" }
-        if systemFileReadAvailable { return "只读可用" }
-        return "不可用"
+        if systemFileReadAvailable && systemFileWriteAvailable { return "设备可探测读写" }
+        if systemFileReadAvailable { return "设备可探测只读" }
+        return "设备不可探测"
+    }
+
+    var effectiveSystemFileAccessStatus: String {
+        guard DeviceEnvironmentInfo.isDetectionComplete else { return "正在检测…" }
+        guard ModKitRuntime.host.level != .off else { return "宿主访问已关闭" }
+        guard let permission = hostAccessPermission else { return "未授权" }
+        switch permission {
+        case .readWrite: return systemFileWriteAvailable ? "当前放行读写" : "当前放行读写（设备写入探测失败）"
+        case .readOnly: return "当前放行只读"
+        }
+    }
+
+    var effectiveHostAccessStatus: String {
+        guard ModKitRuntime.host.level != .off else { return "已关闭" }
+        if let permission = fullDiskAccessPermission {
+            return permission == .readWrite ? "整个文件系统：读写" : "整个文件系统：只读"
+        }
+        if let permission = hostAccessPermission {
+            return permission == .readWrite ? "系统路径：读写" : "系统路径：只读"
+        }
+        return "已开启但未授权位置"
+    }
+
+    var currentExecutionModeStatus: String {
+        let mode = ModKitRuntime.terminal.privilege
+        switch mode {
+        case .appNative, .ishRoot:
+            return mode.label
+        case .device:
+            return DeviceEnvironmentInfo.current.supportsDeviceShell && AgentRunEnvironment.hostAccessEnabled
+                ? mode.label : "App 原生权限（设备环境未生效）"
+        case .deviceRoot:
+            guard DeviceEnvironmentInfo.current.supportsDeviceShell && AgentRunEnvironment.hostAccessEnabled else {
+                return "App 原生权限（设备环境未生效）"
+            }
+            return rootExecutionAvailable ? mode.label : "设备环境（Root 不可用）"
+        }
     }
 
     var rootExecutionStatus: String {

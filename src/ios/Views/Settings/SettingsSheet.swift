@@ -78,7 +78,7 @@ struct SettingsSheet: View {
             List {
                 Section {
                     NavigationLink(value: SettingsDestination.providers) {
-                        settingsRow("Manage Providers", symbol: "key.circle.fill", color: .orange)
+                        settingsRow("Manage Providers", symbol: providerSettingsSymbol, color: .orange)
                     }
                     .accessibilityIdentifier("settings.row.providers")
 
@@ -152,7 +152,9 @@ struct SettingsSheet: View {
                         }
                     }
                     .accessibilityIdentifier("settings.row.helpers")
-                    NavigationLink(value: SettingsDestination.skills) {
+                    Button {
+                        navPath.append(SettingsDestination.skills)
+                    } label: {
                         Label {
                             Text(AppLocalized("Skills"))
                         } icon: {
@@ -163,8 +165,12 @@ struct SettingsSheet: View {
                                 .background(.blue, in: Circle())
                         }
                     }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("settings.row.skills")
-                    NavigationLink(value: SettingsDestination.soul) {
+                    Button {
+                        navPath.append(SettingsDestination.soul)
+                    } label: {
                         Label {
                             Text(AppLocalized("Soul"))
                         } icon: {
@@ -175,6 +181,8 @@ struct SettingsSheet: View {
                                 .background(.pink, in: Circle())
                         }
                     }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("settings.row.soul")
                     NavigationLink(value: SettingsDestination.persona) {
                         Label {
@@ -594,6 +602,11 @@ struct SettingsSheet: View {
         .settingsLayoutDirection()
         .preferredColorScheme(appearanceMode == 1 ? .light : appearanceMode == 2 ? .dark : nil)
         .appFontScale()
+    }
+
+    private var providerSettingsSymbol: String {
+        if #available(iOS 26.0, *) { return "key.circle.fill" }
+        return "lock.circle.fill"
     }
 
     /// A settings row: a title and a white symbol in a coloured circle, like

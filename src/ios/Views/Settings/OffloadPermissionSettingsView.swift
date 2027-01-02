@@ -15,7 +15,6 @@ struct OffloadPermissionSettingsView: View {
     @ObservedObject private var device = PermissionDeviceCapabilities.shared
     @State private var showClearCorrectionConfirm = false
     @State private var correctionDataCleared = false
-    @AppStorage(DeviceRootExecution.enabledKey) private var runAsRoot = true
 
     var body: some View {
         PermissionsList {
@@ -174,23 +173,31 @@ struct OffloadPermissionSettingsView: View {
     private var deviceCapabilitiesSection: some View {
         Section {
             capabilityRow("JIT 加速", value: device.jitCapabilityStatus)
-            capabilityRow("系统文件访问", value: device.systemFileReadAvailable
-                          ? (device.systemFileWriteAvailable ? "可读写" : "只读")
-                          : "不可用")
-            capabilityRow("Root 执行", value: device.rootExecutionAvailable
-                          ? (runAsRoot ? "已开启" : "已关闭")
-                          : "不可用")
+            capabilityRow("系统文件探测", value: device.systemFileAccessStatus)
+            capabilityRow("Root persona 探测", value: device.rootExecutionStatus)
             capabilityRow("签名权限声明", value: device.signatureEntitlementSummary)
-            if device.rootExecutionAvailable {
-                Toggle("以 Root 身份运行设备命令", isOn: $runAsRoot)
+        } header: {
+            Text("设备检测能力")
+        } footer: {
+            Text("这里仅显示当前进程探测到的设备能力。探测结果不会授予宿主文件权限，也不会决定终端实际使用的执行模式。")
+        }
+        Section {
+            capabilityRow("终端执行模式", value: device.currentExecutionModeStatus)
+            capabilityRow("宿主访问", value: device.effectiveHostAccessStatus)
+            capabilityRow("系统文件实际放行", value: device.effectiveSystemFileAccessStatus)
+            NavigationLink(value: SettingsDestination.terminalSettings) {
+                Label("调整终端执行模式", systemImage: "terminal")
+            }
+            NavigationLink(value: SettingsDestination.hostAccess) {
+                Label("调整宿主访问范围", systemImage: "folder.badge.gearshape")
             }
             Button { device.probe() } label: {
                 Label(AppLocalized("Probe Again"), systemImage: "arrow.clockwise")
             }
         } header: {
-            Text("设备能力")
+            Text("当前生效权限")
         } footer: {
-            Text("这里显示当前进程实际探测到的能力。探测不会授予权限；系统文件读写仍受设备环境、签名和系统保护限制。开启后，设备命令会在 Root persona 可用时以 Root 身份启动。")
+            Text("当前生效权限由终端执行模式和宿主访问范围共同决定。未选择设备环境时，设备 Root 不会参与 App 或 iSH 命令执行。")
         }
     }
 
